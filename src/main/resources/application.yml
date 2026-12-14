@@ -1,0 +1,52 @@
+server:
+  port: ${SERVER_PORT:18080}
+
+spring:
+  application:
+    name: asset-llm-wiki
+  datasource:
+    url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:3306}/${DB_NAME:asset_llm_wiki}?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&rewriteBatchedStatements=true&allowPublicKeyRetrieval=true&useSSL=false
+    username: ${DB_USER:root}
+    password: ${DB_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      pool-name: AssetWikiHikariPool
+      maximum-pool-size: 16
+      minimum-idle: 4
+      connection-timeout: 3000
+      validation-timeout: 1000
+      max-lifetime: 1800000
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+
+mybatis:
+  mapper-locations: classpath:mapper/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+    lazy-loading-enabled: false
+    aggressive-lazy-loading: false
+    default-statement-timeout: 5
+
+asset-wiki:
+  seed-demo-data: true
+  outbox:
+    poll-enabled: true
+    poll-interval-ms: 1500
+    batch-size: 20
+    max-retries: 3
+  cache:
+    l0-ttl-seconds: 300
+    l0-jitter-seconds: 30
+  llm:
+    # Default active provider: deepseek (auto-falls back to deterministic if no API key configured unless strict=true)
+    default-provider: ${LLM_PROVIDER:deepseek}
+    strict-remote: ${LLM_STRICT_REMOTE:false}
+    deepseek:
+      base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
+      api-key: ${DEEPSEEK_API_KEY:}
+      model: ${DEEPSEEK_MODEL:deepseek-chat}
+      connect-timeout-ms: 4000
+      read-timeout-ms: 35000
+      max-retries: 2

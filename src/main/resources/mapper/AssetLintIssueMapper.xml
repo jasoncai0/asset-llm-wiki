@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="site.jasoncai.assetwiki.mapper.AssetLintIssueMapper">
+
+    <sql id="LintColumns">
+        id, tenant_id, primary_node_id, related_node_id, issue_type,
+        severity, issue_status, detail_msg, version, deleted_at,
+        created_by, updated_by, created_at, updated_at
+    </sql>
+
+    <update id="resolveOpenByPrimaryNode">
+        UPDATE asset_lint_issue
+        SET issue_status = 2,
+            updated_by = #{updatedBy},
+            version = version + 1
+        WHERE tenant_id = #{tenantId}
+          AND primary_node_id = #{primaryNodeId}
+          AND issue_status = 1
+          AND deleted_at = 0
+    </update>
+
+    <update id="resolveOpenStructuralIssues">
+        UPDATE asset_lint_issue
+        SET issue_status = 2,
+            updated_by = #{updatedBy},
+            version = version + 1
+        WHERE tenant_id = #{tenantId}
+          AND issue_status = 1
+          AND deleted_at = 0
+          AND issue_type IN (3, 4)
+    </update>
+
+    <insert id="batchInsertIssues">
+        INSERT INTO asset_lint_issue (
+            tenant_id, primary_node_id, related_node_id, issue_type,
+            severity, issue_status, detail_msg, version, deleted_at,
+            created_by, updated_by
+        ) VALUES
+        <foreach collection="issues" item="item" separator=",">
+            (
+                #{item.tenantId}, #{item.primaryNodeId}, #{item.relatedNodeId}, #{item.issueType},
+                #{item.severity}, 1, #{item.detailMsg}, 1, 0,
+                #{item.createdBy}, #{item.updatedBy}
+            )
+        </foreach>
+    </insert>
+
+    <select id="selectOpenIssuesKeyset" resultType="site.jasoncai.assetwiki.domain.AssetLintIssueEntity">
+        SELECT <include refid="LintColumns"/>
+        FROM asset_lint_issue
+        WHERE tenant_id = #{tenantId}
+          AND issue_status = 1
+          AND deleted_at = 0
+          AND id &gt; #{afterId}
+        ORDER BY id ASC
+        LIMIT #{limit}
+    </select>
+
+    <update id="resolveIssueById">
+        UPDATE asset_lint_issue
+        SET issue_status = 2,
+            updated_by = #{updatedBy},
+            version = version + 1
+        WHERE tenant_id = #{tenantId}
+          AND id = #{id}
+          AND issue_status = 1
+          AND deleted_at = 0
+    </update>
+
+</mapper>

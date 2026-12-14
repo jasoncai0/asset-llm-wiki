@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="site.jasoncai.assetwiki.mapper.AssetAclMapper">
+
+    <sql id="AclColumns">
+        id, tenant_id, subject_type, subject_id, grant_node_id,
+        grant_path_prefix, perm_mask, deleted_at, created_by, created_at
+    </sql>
+
+    <insert id="insertGrant" useGeneratedKeys="true" keyProperty="id">
+        INSERT IGNORE INTO asset_acl (
+            tenant_id, subject_type, subject_id, grant_node_id,
+            grant_path_prefix, perm_mask, deleted_at, created_by
+        ) VALUES (
+            #{tenantId}, #{subjectType}, #{subjectId}, #{grantNodeId},
+            #{grantPathPrefix}, #{permMask}, 0, #{createdBy}
+        )
+    </insert>
+
+    <select id="selectGrantsForPrincipal" resultType="site.jasoncai.assetwiki.domain.AssetAclEntity">
+        SELECT <include refid="AclColumns"/>
+        FROM asset_acl
+        WHERE tenant_id = #{tenantId}
+          AND deleted_at = 0
+          AND subject_type = 1
+          AND subject_id = #{userId}
+        <if test="roles != null and roles.size() > 0">
+            UNION ALL
+            SELECT <include refid="AclColumns"/>
+            FROM asset_acl
+            WHERE tenant_id = #{tenantId}
+              AND deleted_at = 0
+              AND subject_type = 2
+              AND subject_id IN
+              <foreach collection="roles" item="role" open="(" separator="," close=")">
+                  #{role}
+              </foreach>
+        </if>
+    </select>
+
+</mapper>

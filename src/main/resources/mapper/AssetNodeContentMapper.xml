@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="site.jasoncai.assetwiki.mapper.AssetNodeContentMapper">
+
+    <select id="selectL1OutlineByNodeIds" resultType="site.jasoncai.assetwiki.domain.AssetNodeContentEntity">
+        SELECT node_id, tenant_id, l1_outline, schema_version, compiler_provider, version, updated_at
+        FROM asset_node_content
+        WHERE tenant_id = #{tenantId}
+          AND node_id IN
+          <foreach collection="nodeIds" item="id" open="(" separator="," close=")">
+              #{id}
+          </foreach>
+    </select>
+
+    <select id="selectFullByNodeId" resultType="site.jasoncai.assetwiki.domain.AssetNodeContentEntity">
+        SELECT node_id, tenant_id, l1_outline, l2_compiled_md, schema_version,
+               compiler_provider, version, created_by, updated_by, created_at, updated_at
+        FROM asset_node_content
+        WHERE tenant_id = #{tenantId}
+          AND node_id = #{nodeId}
+    </select>
+
+    <select id="selectFullByNodeIds" resultType="site.jasoncai.assetwiki.domain.AssetNodeContentEntity">
+        SELECT node_id, tenant_id, l1_outline, l2_compiled_md, schema_version,
+               compiler_provider, version, created_by, updated_by, created_at, updated_at
+        FROM asset_node_content
+        WHERE tenant_id = #{tenantId}
+          AND node_id IN
+          <foreach collection="nodeIds" item="id" open="(" separator="," close=")">
+              #{id}
+          </foreach>
+    </select>
+
+    <insert id="upsertContent">
+        INSERT INTO asset_node_content (
+            node_id, tenant_id, l1_outline, l2_compiled_md,
+            schema_version, compiler_provider, version, created_by, updated_by
+        ) VALUES (
+            #{nodeId}, #{tenantId}, #{l1Outline}, #{l2CompiledMd},
+            #{schemaVersion}, #{compilerProvider}, 1, #{createdBy}, #{updatedBy}
+        )
+        ON DUPLICATE KEY UPDATE
+            l1_outline = VALUES(l1_outline),
+            l2_compiled_md = VALUES(l2_compiled_md),
+            schema_version = VALUES(schema_version),
+            compiler_provider = VALUES(compiler_provider),
+            updated_by = VALUES(updated_by),
+            version = version + 1
+    </insert>
+
+</mapper>

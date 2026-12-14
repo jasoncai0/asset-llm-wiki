@@ -1,0 +1,83 @@
+package site.jasoncai.assetwiki.auth;
+
+import site.jasoncai.assetwiki.common.BizException;
+import site.jasoncai.assetwiki.common.ErrorCode;
+
+import java.util.List;
+import java.util.Map;
+
+public final class PrincipalContext {
+
+    public record AuthPrincipal(
+            String principalKey,
+            long tenantId,
+            String userId,
+            String displayName,
+            List<String> roles
+    ) {
+    }
+
+    private static final Map<String, AuthPrincipal> PRESET_PRINCIPALS = Map.of(
+            "lovart-owner", new AuthPrincipal(
+                    "lovart-owner",
+                    100L,
+                    "u_brand_owner",
+                    "星河品牌主理人 (Tenant 100 全空间管理)",
+                    List.of("ROLE_BRAND_OWNER")
+            ),
+            "lovart-contractor", new AuthPrincipal(
+                    "lovart-contractor",
+                    100L,
+                    "u_ext_designer",
+                    "外包视觉设计师 (仅授权公开素材与联名子目录)",
+                    List.of("ROLE_CONTRACTOR")
+            ),
+            "other-tenant", new AuthPrincipal(
+                    "other-tenant",
+                    200L,
+                    "u_other_admin",
+                    "外部租户管理员 (Tenant 200 物理逻辑隔离验证)",
+                    List.of("ROLE_TENANT_ADMIN")
+            )
+    );
+
+    private static final ThreadLocal<AuthPrincipal> CURRENT = new ThreadLocal<>();
+
+    private PrincipalContext() {
+    }
+
+    public static AuthPrincipal resolvePreset(String key) {
+        if (key == null || key.isBlank()) {
+            return PRESET_PRINCIPALS.get("lovart-owner");
+        }
+        AuthPrincipal found = PRESET_PRINCIPALS.get(key.trim());
+        if (found == null) {
+            throw new BizException(ErrorCode.UNAUTHORIZED, "Unknown authentication principal token");
+        }
+        return found;
+    }
+
+    public static List<AuthPrincipal> listPresets() {
+        return List.of(
+                PRESET_PRINCIPALS.get("lovart-owner"),
+                PRESET_PRINCIPALS.get("lovart-contractor"),
+                PRESET_PRINCIPALS.get("other-tenant")
+        );
+    }
+
+    public static void set(AuthPrincipal principal) {
+        CURRENT.set(principal);
+    }
+
+    public static AuthPrincipal required() {
+        AuthPrincipal p = CURRENT.get();
+        if (p == null) {
+            throw new BizException(ErrorCode.UNAUTHORIZED);
+        }
+        return p;
+    }
+
+    public static void clear() {
+        CURRENT.remove();
+    }
+}

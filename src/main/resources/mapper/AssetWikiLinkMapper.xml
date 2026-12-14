@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="site.jasoncai.assetwiki.mapper.AssetWikiLinkMapper">
+
+    <sql id="LinkColumns">
+        id, tenant_id, source_node_id, target_node_id, link_type,
+        relation_note, deleted_at, created_by, created_at
+    </sql>
+
+    <update id="softDeleteOutgoingBySource">
+        UPDATE asset_wiki_link
+        SET deleted_at = #{deletedAt}
+        WHERE tenant_id = #{tenantId}
+          AND deleted_at = 0
+          AND source_node_id = #{sourceNodeId}
+    </update>
+
+    <insert id="batchInsertLinks">
+        INSERT IGNORE INTO asset_wiki_link (
+            tenant_id, source_node_id, target_node_id, link_type,
+            relation_note, deleted_at, created_by
+        ) VALUES
+        <foreach collection="links" item="item" separator=",">
+            (
+                #{item.tenantId}, #{item.sourceNodeId}, #{item.targetNodeId}, #{item.linkType},
+                #{item.relationNote}, 0, #{item.createdBy}
+            )
+        </foreach>
+    </insert>
+
+    <!-- Uses UNION instead of OR to ensure MySQL hits both idx_link_tenant_source and idx_link_tenant_target -->
+    <select id="selectBidirectionalByNodeIds" resultType="site.jasoncai.assetwiki.domain.AssetWikiLinkEntity">
+        SELECT <include refid="LinkColumns"/>
+        FROM (
+            SELECT <include refid="LinkColumns"/>
+            FROM asset_wiki_link
+            WHERE tenant_id = #{tenantId}
+              AND deleted_at = 0
+              AND source_node_id IN
+              <foreach collection="nodeIds" item="id" open="(" separator="," close=")">
+                  #{id}
+              </foreach>
+            UNION
+            SELECT <include refid="LinkColumns"/>
+            FROM asset_wiki_link
+            WHERE tenant_id = #{tenantId}
+              AND deleted_at = 0
+              AND target_node_id IN
+              <foreach collection="nodeIds" item="id" open="(" separator="," close=")">
+                  #{id}
+              </foreach>
+        ) AS bidir_links
+        ORDER BY id ASC
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectIncomingByTargetId" resultType="site.jasoncai.assetwiki.domain.AssetWikiLinkEntity">
+        SELECT <include refid="LinkColumns"/>
+        FROM asset_wiki_link
+        WHERE tenant_id = #{tenantId}
+          AND deleted_at = 0
+          AND target_node_id = #{targetNodeId}
+        ORDER BY id ASC
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectTenantLinksKeyset" resultType="site.jasoncai.assetwiki.domain.AssetWikiLinkEntity">
+        SELECT <include refid="LinkColumns"/>
+        FROM asset_wiki_link
+        WHERE tenant_id = #{tenantId}
+          AND deleted_at = 0
+          AND id &gt; #{afterId}
+        ORDER BY id ASC
+        LIMIT #{limit}
+    </select>
+
+</mapper>

@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="site.jasoncai.assetwiki.mapper.AssetNodeMapper">
+
+    <sql id="CatalogColumns">
+        id, tenant_id, parent_id, materialized_path, depth, asset_type, compile_status,
+        slug, title, l0_summary, primary_color_hex, latest_raw_id,
+        token_estimate_l0, token_estimate_l1, token_estimate_l2,
+        version, deleted_at, created_by, updated_by, created_at, updated_at
+    </sql>
+
+    <insert id="insertNode" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO asset_node (
+            tenant_id, parent_id, materialized_path, depth, asset_type, compile_status,
+            slug, title, l0_summary, primary_color_hex, latest_raw_id,
+            token_estimate_l0, token_estimate_l1, token_estimate_l2,
+            version, deleted_at, created_by, updated_by
+        ) VALUES (
+            #{tenantId}, #{parentId}, #{materializedPath}, #{depth}, #{assetType}, #{compileStatus},
+            #{slug}, #{title}, #{l0Summary}, #{primaryColorHex}, #{latestRawId},
+            #{tokenEstimateL0}, #{tokenEstimateL1}, #{tokenEstimateL2},
+            1, 0, #{createdBy}, #{updatedBy}
+        )
+    </insert>
+
+    <update id="updateMaterializedPath">
+        UPDATE asset_node
+        SET materialized_path = #{materializedPath}
+        WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted_at = 0
+    </update>
+
+    <select id="selectById" resultType="site.jasoncai.assetwiki.domain.AssetNodeEntity">
+        SELECT <include refid="CatalogColumns"/>
+        FROM asset_node
+        WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted_at = 0
+    </select>
+
+    <select id="selectBySlug" resultType="site.jasoncai.assetwiki.domain.AssetNodeEntity">
+        SELECT <include refid="CatalogColumns"/>
+        FROM asset_node
+        WHERE tenant_id = #{tenantId} AND slug = #{slug} AND deleted_at = 0
+    </select>
+
+    <select id="selectByIds" resultType="site.jasoncai.assetwiki.domain.AssetNodeEntity">
+        SELECT <include refid="CatalogColumns"/>
+        FROM asset_node
+        WHERE tenant_id = #{tenantId}
+          AND deleted_at = 0
+          AND id IN
+          <foreach collection="ids" item="id" open="(" separator="," close=")">
+              #{id}
+          </foreach>
+    </select>
+
+    <select id="selectBySlugs" resultType="site.jasoncai.assetwiki.domain.AssetNodeEntity">
+        SELECT <include refid="CatalogColumns"/>
+        FROM asset_node
+        WHERE tenant_id = #{tenantId}
+          AND deleted_at = 0
+          AND slug IN
+          <foreach collection="slugs" item="s" open="(" separator="," close=")">
+              #{s}
+          </foreach>
+    </select>
+
+    <select id="selectTenantCatalogKeyset" resultType="site.jasoncai.assetwiki.domain.AssetNodeEntity">
+        SELECT <include refid="CatalogColumns"/>
+        FROM asset_node
+        WHERE tenant_id = #{tenantId}
+          AND deleted_at = 0
+          AND id &gt; #{afterId}
+        ORDER BY id ASC
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectSubtreesCatalogKeyset" resultType="site.jasoncai.assetwiki.domain.AssetNodeEntity">
+        SELECT <include refid="CatalogColumns"/>
+        FROM (
+            <foreach collection="prefixes" item="prefix" separator=" UNION ">
+                SELECT <include refid="CatalogColumns"/>
+                FROM asset_node
+                WHERE tenant_id = #{tenantId}
+                  AND deleted_at = 0
+                  AND materialized_path LIKE CONCAT(#{prefix}, '%')
+                  AND id &gt; #{afterId}
+            </foreach>
+        ) AS visible_sub
+        ORDER BY id ASC
+        LIMIT #{limit}
+    </select>
+
+    <update id="markPendingCompileWithVersion">
+        UPDATE asset_node
+        SET compile_status = 1,
+            latest_raw_id = #{latestRawId},
+            updated_by = #{updatedBy},
+            version = version + 1
+        WHERE tenant_id = #{tenantId}
+          AND id = #{id}
+          AND deleted_at = 0
+          AND version = #{expectedVersion}
+    </update>
+
+    <update id="updateCompiledWithVersion">
+        UPDATE asset_node
+        SET compile_status = #{compileStatus},
+            l0_summary = #{l0Summary},
+            primary_color_hex = #{primaryColorHex},
+            token_estimate_l0 = #{tokenL0},
+            token_estimate_l1 = #{tokenL1},
+            token_estimate_l2 = #{tokenL2},
+            updated_by = #{updatedBy},
+            version = version + 1
+        WHERE tenant_id = #{tenantId}
+          AND id = #{id}
+          AND deleted_at = 0
+          AND version = #{expectedVersion}
+    </update>
+
+    <update id="batchUpdateStatus">
+        UPDATE asset_node
+        SET compile_status = #{compileStatus},
+            updated_by = #{updatedBy},
+            version = version + 1
+        WHERE tenant_id = #{tenantId}
+          AND deleted_at = 0
+          AND id IN
+          <foreach collection="ids" item="id" open="(" separator="," close=")">
+              #{id}
+          </foreach>
+    </update>
+
+</mapper>

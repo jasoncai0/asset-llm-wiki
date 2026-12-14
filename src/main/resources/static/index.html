@@ -1,0 +1,1267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AssetWiki OS — 围绕资产的渐进式 LLM Wiki 控制台</title>
+  <style>
+    :root {
+      --bg-canvas: #F5F5F3;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #EFEFED;
+      --bg-hover: #EAEAE6;
+      --bg-selected: #E8F0FE;
+      --ink-primary: #17191C;
+      --ink-secondary: #4E545C;
+      --ink-muted: #767D86;
+      --border-default: #DCDFE4;
+      --border-strong: #BFC5CE;
+      --accent: #0F56B3;
+      --accent-hover: #0B438C;
+      --accent-tint: #EBF2FC;
+      --ok-fg: #146C43;
+      --ok-bg: #E8F5EE;
+      --ok-border: #B7DFC9;
+      --warn-fg: #8A5300;
+      --warn-bg: #FEF5E6;
+      --warn-border: #F3D49B;
+      --err-fg: #B02A37;
+      --err-bg: #FCEBEC;
+      --err-border: #F1B8BE;
+      --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --radius-sm: 6px;
+      --radius-md: 8px;
+      --shadow-sm: 0 2px 6px rgba(23, 25, 28, 0.05);
+    }
+
+    * { box-sizing: border-box; }
+    ::selection { background: var(--accent-tint); color: var(--accent); }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.55;
+      color: var(--ink-primary);
+      background: var(--bg-canvas);
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Top Control Bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 10px 20px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-default);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-title {
+      font-size: 16px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+      margin: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .telemetry-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      font-weight: 500;
+      border: 1px solid var(--border-default);
+      background: var(--bg-subtle);
+      color: var(--ink-secondary);
+    }
+
+    .pill code {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-primary);
+      font-weight: 600;
+    }
+
+    .pill.ok { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-border); }
+    .pill.warn { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-border); }
+    .pill.err { background: var(--err-bg); color: var(--err-fg); border-color: var(--err-border); }
+
+    .controls-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    label.ctrl-label {
+      font-size: 12px;
+      color: var(--ink-secondary);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    select, input[type="text"], input[type="password"], input[type="number"], textarea {
+      font-family: var(--font-sans);
+      font-size: 13px;
+      color: var(--ink-primary);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 6px 10px;
+      outline: none;
+      transition: border-color 150ms ease, box-shadow 150ms ease;
+    }
+
+    select:focus, input:focus, textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(15, 86, 179, 0.16);
+    }
+
+    button {
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 550;
+      padding: 6px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      color: var(--ink-primary);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background-color 150ms ease, border-color 150ms ease;
+    }
+
+    button:hover:not(:disabled) { background: var(--bg-hover); }
+    button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    button:disabled { opacity: 0.52; cursor: not-allowed; }
+
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #FFFFFF;
+    }
+    button.primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    button.accent-soft {
+      background: var(--accent-tint);
+      border-color: #B8D2F8;
+      color: var(--accent);
+    }
+    button.accent-soft:hover:not(:disabled) {
+      background: #DCE9FA;
+    }
+
+    /* Expandable DeepSeek Provider Drawer */
+    .drawer-bar {
+      display: none;
+      padding: 12px 20px;
+      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--border-default);
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .drawer-bar.open { display: flex; }
+
+    /* Main 3-Column Workbench */
+    .workbench {
+      display: grid;
+      grid-template-columns: 350px minmax(0, 1fr) 340px;
+      gap: 16px;
+      padding: 16px 20px;
+      min-height: calc(100vh - 58px);
+      align-items: start;
+    }
+
+    @media (max-width: 1240px) {
+      .workbench { grid-template-columns: 320px minmax(0, 1fr); }
+      .col-right { grid-column: 1 / -1; }
+    }
+    @media (max-width: 860px) {
+      .workbench { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
+    }
+
+    .panel-header {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border-default);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #FAFAFA;
+    }
+
+    .panel-title {
+      font-size: 14px;
+      font-weight: 650;
+      margin: 0;
+    }
+
+    .panel-body {
+      padding: 12px 14px;
+    }
+
+    /* Asset Tree List */
+    .tree-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border-default);
+      background: var(--bg-surface);
+    }
+
+    .token-meter {
+      padding: 8px 12px;
+      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--border-default);
+      font-size: 12px;
+      color: var(--ink-secondary);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .tree-list {
+      max-height: calc(100vh - 250px);
+      overflow-y: auto;
+      padding: 6px;
+    }
+
+    .tree-node {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 7px 8px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      border: 1px solid transparent;
+      margin-bottom: 2px;
+    }
+    .tree-node:hover { background: var(--bg-subtle); }
+    .tree-node.active {
+      background: var(--bg-selected);
+      border-color: #BBD4FA;
+    }
+
+    .node-main {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .node-title-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .node-title {
+      font-size: 13px;
+      font-weight: 580;
+      color: var(--ink-primary);
+      word-break: break-word;
+    }
+
+    .node-meta {
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      margin-top: 2px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .slug-code {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-secondary);
+      background: var(--bg-subtle);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    .color-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 3px;
+      border: 1px solid rgba(0,0,0,0.2);
+      display: inline-block;
+      vertical-align: middle;
+    }
+
+    .badge {
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-weight: 550;
+      border: 1px solid var(--border-default);
+      background: var(--bg-subtle);
+      color: var(--ink-secondary);
+    }
+    .badge.verified { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-border); }
+    .badge.conflict { background: var(--err-bg); color: var(--err-fg); border-color: var(--err-border); }
+    .badge.stale { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-border); }
+
+    /* Center Tabs */
+    .tabs {
+      display: flex;
+      gap: 2px;
+      padding: 8px 12px 0;
+      border-bottom: 1px solid var(--border-default);
+      background: #FAFAFA;
+    }
+
+    .tab-btn {
+      border: 1px solid transparent;
+      border-bottom: none;
+      background: transparent;
+      padding: 8px 14px;
+      border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+      color: var(--ink-secondary);
+      font-weight: 550;
+    }
+    .tab-btn.active {
+      background: var(--bg-surface);
+      border-color: var(--border-default);
+      color: var(--accent);
+      margin-bottom: -1px;
+      padding-bottom: 9px;
+    }
+
+    .tab-pane { display: none; padding: 16px; }
+    .tab-pane.active { display: block; }
+
+    /* Tier Boxes & Markdown Previews */
+    .tier-grid {
+      display: grid;
+      gap: 12px;
+    }
+
+    .section-box {
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      background: var(--bg-surface);
+    }
+
+    .section-box h4 {
+      margin: 0 0 8px 0;
+      font-size: 13px;
+      font-weight: 650;
+      color: var(--ink-primary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    pre.md-block {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      line-height: 1.6;
+      background: #F8F9FA;
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      max-height: 360px;
+      overflow-y: auto;
+    }
+
+    .prose-output {
+      font-size: 14px;
+      line-height: 1.65;
+      max-width: 74ch;
+      white-space: pre-wrap;
+      background: #FAFBFD;
+      border: 1px solid #D5E2F6;
+      border-radius: var(--radius-sm);
+      padding: 14px 16px;
+    }
+
+    table.data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    table.data-table th, table.data-table td {
+      text-align: left;
+      padding: 7px 9px;
+      border-bottom: 1px solid var(--border-default);
+    }
+    table.data-table th {
+      color: var(--ink-secondary);
+      font-weight: 600;
+      background: var(--bg-subtle);
+    }
+
+    /* Inline Ingest Form */
+    .inline-form {
+      display: none;
+      padding: 12px;
+      border-bottom: 1px solid var(--border-default);
+      background: #FAFBFD;
+    }
+    .inline-form.open { display: block; }
+    .form-row {
+      margin-bottom: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .form-row label { font-size: 12px; font-weight: 550; color: var(--ink-secondary); }
+
+    /* Lint & Log Lists */
+    .issue-item {
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-sm);
+      padding: 9px 10px;
+      margin-bottom: 8px;
+      background: var(--bg-surface);
+    }
+    .issue-item.sev-1 { background: var(--err-bg); border-color: var(--err-border); }
+    .issue-item.sev-2 { background: var(--warn-bg); border-color: var(--warn-border); }
+
+    .log-item {
+      padding: 7px 0;
+      border-bottom: 1px solid var(--border-default);
+      font-size: 12px;
+    }
+    .log-item:last-child { border-bottom: none; }
+
+    .status-banner {
+      display: none;
+      margin-bottom: 12px;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      border: 1px solid var(--border-default);
+    }
+    .status-banner.show { display: block; }
+    .status-banner.err { background: var(--err-bg); color: var(--err-fg); border-color: var(--err-border); }
+    .status-banner.ok { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-border); }
+
+    svg.icon {
+      width: 14px;
+      height: 14px;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      fill: none;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="brand-group">
+      <h1 class="brand-title">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/><path d="M9 5v14M14 10h6"/></svg>
+        AssetWiki OS
+      </h1>
+      <div class="telemetry-bar">
+        <span class="pill ok" id="sqlCountPill" title="由 datasource-proxy 实时统计最近一次接口执行的真实 MySQL 语句条数">
+          最近请求 SQL: <code id="lastSqlCount">0</code> 条
+        </span>
+        <span class="pill" id="cacheStatePill">
+          L0 缓存: <code id="cacheHitLabel">-</code>
+        </span>
+        <span class="pill" id="providerPill">
+          引擎: <code id="effectiveProviderLabel">loading</code>
+        </span>
+      </div>
+    </div>
+
+    <div class="controls-right">
+      <label class="ctrl-label">
+        服务端身份 / 权限视角:
+        <select id="principalSelect" aria-label="切换服务端身份角色">
+          <option value="lovart-owner">星河品牌主理人 (Tenant 100 全空间权限)</option>
+          <option value="lovart-contractor">外包视觉设计师 (仅 /public-collab-kit/ 权限)</option>
+          <option value="other-tenant">外部租户管理员 (Tenant 200 租户隔离验证)</option>
+        </select>
+      </label>
+      <button type="button" id="toggleLlmConfigBtn">DeepSeek / 引擎配置</button>
+      <button type="button" id="refreshAllBtn">刷新视图</button>
+    </div>
+  </header>
+
+  <!-- Inline DeepSeek Provider Config Bar -->
+  <section class="drawer-bar" id="llmConfigDrawer">
+    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+      <label class="ctrl-label">
+        默认 Provider:
+        <select id="providerSelect">
+          <option value="deepseek">deepseek (配置 Key 走官方 API，未配自动回退)</option>
+          <option value="deterministic">deterministic (本地零延迟确定性编译器)</option>
+        </select>
+      </label>
+      <label class="ctrl-label">
+        Model:
+        <input type="text" id="deepseekModelInput" value="deepseek-chat" style="width:145px;" />
+      </label>
+      <label class="ctrl-label">
+        DeepSeek API Key (仅内存生效，不落库不打日志):
+        <input type="password" id="deepseekKeyInput" placeholder="sk-..." style="width:220px;" />
+      </label>
+      <button type="button" class="primary" id="saveProviderBtn">应用引擎配置</button>
+    </div>
+    <span style="font-size:12px; color:var(--ink-secondary);" id="providerStatusDetail"></span>
+  </section>
+
+  <!-- Main Workbench -->
+  <main class="workbench">
+
+    <!-- Left Column: Unified Asset & Permission Tree (L0 Discovery) -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">统一资产与权限树 (L0 目录)</h2>
+        <span class="badge" id="visibleCountBadge">0 节点</span>
+      </div>
+
+      <div class="token-meter" id="l0TokenMeter">
+        <span>L0 目录: <strong id="sumL0Tok">0</strong> tok</span>
+        <span>全量 L2: <strong id="sumL2Tok">0</strong> tok</span>
+        <span style="color:var(--ok-fg); font-weight:600;">省 <span id="l0SavePct">0</span>%</span>
+      </div>
+
+      <div class="tree-toolbar">
+        <button type="button" class="accent-soft" id="injectV2ConflictBtn" title="演示入库《品牌视觉规范 v2 (#00C896)》，自动识别与 v1 (#0044CC) 冲突并标记下游春季瓶标素材为 STALE">
+          一键演示：入库 v2 规范触发冲突
+        </button>
+        <button type="button" id="toggleIngestFormBtn">+ 入库原始资产</button>
+        <button type="button" id="batchActivateBtn">批量激活勾选 (L1)</button>
+      </div>
+
+      <!-- Inline Raw Asset Ingest Drawer -->
+      <div class="inline-form" id="ingestFormBox">
+        <div class="form-row">
+          <label>归属父空间目录 ID</label>
+          <select id="ingestParentSelect"></select>
+        </div>
+        <div class="form-row">
+          <label>资产唯一标识 (slug) 与类型</label>
+          <div style="display:flex; gap:6px;">
+            <input type="text" id="ingestSlug" placeholder="如 summer-pack-spec" style="flex:1;" />
+            <select id="ingestType">
+              <option value="2">品牌规范</option>
+              <option value="3">IP角色设定</option>
+              <option value="4">产品档案</option>
+              <option value="5">创意素材</option>
+              <option value="6">概念页</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <label>资产标题</label>
+          <input type="text" id="ingestTitle" placeholder="资产名称" />
+        </div>
+        <div class="form-row">
+          <label>不可变原始文档内容 (支持 #RRGGBB 色值提取与 [[slug]] 引用)</label>
+          <textarea id="ingestRawText" rows="4" placeholder="输入 Markdown 原始材料..."></textarea>
+        </div>
+        <div style="display:flex; gap:8px; justify-content:flex-end;">
+          <button type="button" id="cancelIngestBtn">收起</button>
+          <button type="button" class="primary" id="submitIngestBtn">幂等入库并 Outbox 编译</button>
+        </div>
+      </div>
+
+      <div class="tree-list" id="treeListContainer" role="tree"></div>
+    </section>
+
+    <!-- Center Column: Progressive Context Inspector, Agent Query & MCP Console -->
+    <section class="panel">
+      <nav class="tabs" role="tablist">
+        <button type="button" class="tab-btn active" data-tab="tab-inspect">渐进上下文检视 (L0 / L1 / L2)</button>
+        <button type="button" class="tab-btn" data-tab="tab-agent">Agent 渐进推理与产物回写</button>
+        <button type="button" class="tab-btn" data-tab="tab-mcp">MCP 工具协议调试 (/mcp)</button>
+      </nav>
+
+      <div style="padding: 12px 16px 0;">
+        <div id="globalBanner" class="status-banner"></div>
+      </div>
+
+      <!-- Tab 1: Node Progressive Inspector -->
+      <div class="tab-pane active" id="tab-inspect">
+        <div id="inspectEmptyState" style="color:var(--ink-secondary); padding:16px 0;">
+          点击左侧任意资产节点查看 L0 目录摘要、L1 结构化要点、显式双向图谱边、L2 编译全文与不可变 Raw 源文件；或勾选多个节点点击「批量激活勾选 (L1)」验证恒定 4 条 SQL 批量加载。
+        </div>
+        <div id="inspectContentBox" class="tier-grid" style="display:none;"></div>
+      </div>
+
+      <!-- Tab 2: Progressive Agent Query & Compounding Writeback -->
+      <div class="tab-pane" id="tab-agent">
+        <div class="tier-grid">
+          <div class="section-box">
+            <h4>
+              <span>任务输入 (Discovery -> Activation -> Execution 渐进检索)</span>
+              <button type="button" id="fillPresetPromptBtn" style="font-size:12px; padding:3px 8px;">填入联名海报创编示例</button>
+            </h4>
+            <textarea id="agentQuestionInput" rows="3" style="width:100%; margin-bottom:10px;">请结合最新星河饮品品牌视觉规范与星河漫游猫 IP 角色设定，输出一份《2026夏季极光气泡水联名海报创编Brief》，并指出当前存量素材是否存在色值冲突风险。</textarea>
+            <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+              <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+                <label class="ctrl-label">
+                  上下文 Token 预算上限:
+                  <input type="number" id="tokenBudgetInput" value="1400" min="200" max="12000" step="100" style="width:90px;" />
+                </label>
+                <label class="ctrl-label" style="cursor:pointer;">
+                  <input type="checkbox" id="commitArtifactChk" checked />
+                  同时将生成方案复利回写至资产树 (AGENT_ARTIFACT)
+                </label>
+              </div>
+              <button type="button" class="primary" id="runAgentQueryBtn">执行渐进检索与生成</button>
+            </div>
+          </div>
+
+          <div id="agentResultBox" class="tier-grid" style="display:none;"></div>
+        </div>
+      </div>
+
+      <!-- Tab 3: MCP Protocol Debugger -->
+      <div class="tab-pane" id="tab-mcp">
+        <div class="tier-grid">
+          <div class="section-box">
+            <h4>
+              <span>MCP JSON-RPC 2.0 请求 (POST /mcp)</span>
+              <div style="display:flex; gap:6px;">
+                <button type="button" class="mcp-preset" data-method="tools/list">tools/list</button>
+                <button type="button" class="mcp-preset" data-method="discover">wiki_discover_tree</button>
+                <button type="button" class="mcp-preset" data-method="lint">wiki_run_lint</button>
+              </div>
+            </h4>
+            <textarea id="mcpPayloadInput" rows="7" style="width:100%; font-family:var(--font-mono); font-size:12.5px; margin-bottom:8px;"></textarea>
+            <button type="button" class="primary" id="sendMcpBtn">发送 MCP 调用</button>
+          </div>
+          <div class="section-box">
+            <h4>MCP 响应报文 (含 _telemetry.sqlCount 审计)</h4>
+            <pre class="md-block" id="mcpResponsePre">点击上方按钮发起 JSON-RPC 调用...</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Column: Lint Health Governance & Evolution Audit Log -->
+    <aside class="col-right" style="display:grid; gap:16px;">
+      <section class="panel">
+        <div class="panel-header">
+          <h2 class="panel-title">知识健康度治理 (Lint)</h2>
+          <button type="button" id="runLintScanBtn" style="padding:4px 9px; font-size:12px;">全量巡检</button>
+        </div>
+        <div class="panel-body">
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;" id="lintSummaryBadges"></div>
+          <div id="lintIssueList" style="max-height:280px; overflow-y:auto;"></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2 class="panel-title">演化审计账本 (wiki_log)</h2>
+        </div>
+        <div class="panel-body" id="wikiLogList" style="max-height:320px; overflow-y:auto;"></div>
+      </section>
+    </aside>
+
+  </main>
+
+  <script>
+    const state = {
+      principal: 'lovart-owner',
+      nodes: [],
+      selectedNodeId: null,
+      checkedIds: new Set()
+    };
+
+    function showBanner(msg, isErr = false) {
+      const el = document.getElementById('globalBanner');
+      el.textContent = msg;
+      el.className = 'status-banner show ' + (isErr ? 'err' : 'ok');
+      setTimeout(() => { el.classList.remove('show'); }, 6500);
+    }
+
+    async function apiCall(path, options = {}) {
+      const headers = Object.assign({
+        'Content-Type': 'application/json',
+        'X-Demo-Principal': state.principal
+      }, options.headers || {});
+      const resp = await fetch(path, Object.assign({}, options, { headers }));
+      const body = await resp.json();
+      if (typeof body.sqlCount === 'number') {
+        document.getElementById('lastSqlCount').textContent = String(body.sqlCount);
+      }
+      if (!resp.ok || (typeof body.code === 'number' && body.code !== 0)) {
+        throw new Error(body.message || ('HTTP ' + resp.status));
+      }
+      return body.data;
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function statusBadgeClass(status) {
+      if (status === 'ACTIVE_VERIFIED') return 'badge verified';
+      if (status === 'CONFLICT_DETECTED') return 'badge conflict';
+      if (status === 'STALE') return 'badge stale';
+      return 'badge';
+    }
+
+    function iconSvgForType(type) {
+      if (type === 'SPACE') {
+        return '<svg class="icon" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+      }
+      if (type === 'BRAND_SPEC') {
+        return '<svg class="icon" viewBox="0 0 24 24"><path d="M12 2l8 4v6c0 5-3.5 9.2-8 10-4.5-.8-8-5-8-10V6z"/></svg>';
+      }
+      if (type === 'AGENT_ARTIFACT') {
+        return '<svg class="icon" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M18 6l-2.5 2.5M8.5 15.5L6 18"/></svg>';
+      }
+      return '<svg class="icon" viewBox="0 0 24 24"><path d="M6 3h9l5 5v13H6z"/><path d="M14 3v6h6"/></svg>';
+    }
+
+    async function loadProviderStatus() {
+      const data = await apiCall('/api/v1/wiki/providers');
+      document.getElementById('effectiveProviderLabel').textContent = data.effectiveProvider;
+      document.getElementById('providerSelect').value = data.configuredDefault;
+      document.getElementById('deepseekModelInput').value = data.deepSeekModel || 'deepseek-chat';
+      document.getElementById('providerStatusDetail').textContent =
+        `当前生效: ${data.effectiveProvider} | DeepSeek Key: ${data.deepSeekMaskedKey}`;
+    }
+
+    async function loadTree(bypassCache = false) {
+      const data = await apiCall(`/api/v1/wiki/discover?limit=150&bypassCache=${bypassCache}`);
+      state.nodes = data.nodes || [];
+      document.getElementById('cacheHitLabel').textContent = data.cacheHit ? 'HIT (0 SQL)' : 'MISS (2 SQL)';
+      document.getElementById('visibleCountBadge').textContent = `${data.visibleNodeCount} 可见节点`;
+      document.getElementById('sumL0Tok').textContent = data.totalL0Tokens;
+      document.getElementById('sumL2Tok').textContent = data.totalFullL2Tokens;
+      document.getElementById('l0SavePct').textContent = data.l0CompressionSavingsPct;
+
+      // Populate parent space select
+      const parentSelect = document.getElementById('ingestParentSelect');
+      parentSelect.innerHTML = '';
+      const spaces = state.nodes.filter(n => n.assetType === 'SPACE');
+      spaces.forEach(sp => {
+        const opt = document.createElement('option');
+        opt.value = sp.id;
+        opt.textContent = `${'  '.repeat(sp.depth)}${sp.title} (ID=${sp.id})`;
+        parentSelect.appendChild(opt);
+      });
+
+      renderTreeList();
+    }
+
+    function renderTreeList() {
+      const container = document.getElementById('treeListContainer');
+      if (state.nodes.length === 0) {
+        container.innerHTML = '<div style="padding:14px; color:var(--ink-muted);">当前角色可见空间下暂无资产节点。</div>';
+        return;
+      }
+
+      // Sort hierarchically by materializedPath so children nest directly beneath parents
+      const sorted = [...state.nodes].sort((a, b) => a.materializedPath.localeCompare(b.materializedPath));
+      container.innerHTML = sorted.map(n => {
+        const indentPx = Math.max(0, n.depth) * 16;
+        const isSelected = state.selectedNodeId === n.id;
+        const isChecked = state.checkedIds.has(n.id);
+        const colorDot = n.primaryColorHex
+          ? `<span class="color-dot" style="background:${escapeHtml(n.primaryColorHex)}" title="${escapeHtml(n.primaryColorHex)}"></span>`
+          : '';
+        const checkboxHtml = n.assetType !== 'SPACE'
+          ? `<input type="checkbox" class="node-chk" data-id="${n.id}" ${isChecked ? 'checked' : ''} aria-label="选择节点用于批量激活" />`
+          : '<span style="width:14px;display:inline-block;"></span>';
+
+        return `
+          <div class="tree-node ${isSelected ? 'active' : ''}" data-node-id="${n.id}" style="padding-left:${8 + indentPx}px;">
+            ${checkboxHtml}
+            <span style="margin-top:2px; color:var(--ink-secondary);">${iconSvgForType(n.assetType)}</span>
+            <div class="node-main">
+              <div class="node-title-row">
+                ${colorDot}
+                <span class="node-title">${escapeHtml(n.title)}</span>
+                ${n.assetType !== 'SPACE' ? `<span class="${statusBadgeClass(n.compileStatus)}">${escapeHtml(n.compileStatusLabel)}</span>` : ''}
+              </div>
+              <div class="node-meta">
+                <span class="slug-code">${escapeHtml(n.slug)}</span>
+                <span>${escapeHtml(n.assetTypeLabel)}</span>
+                ${n.assetType !== 'SPACE' ? `<span>L0:${n.tokenEstimateL0} / L2:${n.tokenEstimateL2}t</span>` : ''}
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      container.querySelectorAll('.node-chk').forEach(chk => {
+        chk.addEventListener('click', e => {
+          e.stopPropagation();
+          const id = Number(chk.dataset.id);
+          if (chk.checked) state.checkedIds.add(id);
+          else state.checkedIds.delete(id);
+        });
+      });
+
+      container.querySelectorAll('.tree-node').forEach(row => {
+        row.addEventListener('click', () => {
+          const id = Number(row.dataset.nodeId);
+          inspectSingleNode(id);
+        });
+      });
+    }
+
+    async function inspectSingleNode(nodeId) {
+      state.selectedNodeId = nodeId;
+      renderTreeList();
+      switchTab('tab-inspect');
+      try {
+        const data = await apiCall(`/api/v1/wiki/nodes/${nodeId}/execute?includeRaw=true`);
+        document.getElementById('inspectEmptyState').style.display = 'none';
+        const box = document.getElementById('inspectContentBox');
+        box.style.display = 'grid';
+
+        const edgesHtml = (data.links && data.links.length > 0)
+          ? `<table class="data-table">
+              <thead><tr><th>方向</th><th>边类型</th><th>对端节点 ID</th><th>编译关系说明</th></tr></thead>
+              <tbody>
+                ${data.links.map(l => `
+                  <tr>
+                    <td>${l.sourceNodeId === data.id ? '出边 ->' : '<- 反向入边'}</td>
+                    <td><span class="slug-code">${escapeHtml(l.linkType)}</span> ${escapeHtml(l.linkTypeLabel)}</td>
+                    <td>#${l.sourceNodeId === data.id ? l.targetNodeId : l.sourceNodeId}</td>
+                    <td>${escapeHtml(l.relationNote)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+             </table>`
+          : '<div style="color:var(--ink-muted); font-size:12.5px;">暂无显式双向图谱边（若非目录节点将被 Lint 识别为孤儿资产）。</div>';
+
+        box.innerHTML = `
+          <div class="section-box">
+            <h4>
+              <span>${escapeHtml(data.title)} <span class="slug-code">${escapeHtml(data.slug)}</span></span>
+              <span class="${statusBadgeClass(data.compileStatus)}">${escapeHtml(data.compileStatus)} (v${data.version})</span>
+            </h4>
+            <div style="font-size:12.5px; color:var(--ink-secondary);">
+              物化路径: <code class="slug-code">${escapeHtml(data.materializedPath)}</code>
+              ｜ 类型: <strong>${escapeHtml(data.assetType)}</strong>
+              ｜ 编译器: <code class="slug-code">${escapeHtml(data.compilerProvider)}</code>
+              ${data.primaryColorHex ? `｜ 提取色值: <span class="color-dot" style="background:${escapeHtml(data.primaryColorHex)}"></span> <code class="slug-code">${escapeHtml(data.primaryColorHex)}</code>` : ''}
+            </div>
+            <p style="margin:8px 0 0; font-size:13px;"><strong>L0 目录一句话摘要：</strong>${escapeHtml(data.l0Summary)}</p>
+          </div>
+
+          <div class="section-box">
+            <h4><span>L1 激活层：结构化核心事实摘要 (Activation Tier — 独立查询不拉大文本)</span></h4>
+            <pre class="md-block">${escapeHtml(data.l1Outline)}</pre>
+          </div>
+
+          <div class="section-box">
+            <h4><span>双向知识图谱关系边 (asset_wiki_link 显式表索引查询)</span></h4>
+            ${edgesHtml}
+          </div>
+
+          <div class="section-box">
+            <h4><span>L2 执行层：预编译 Wiki Markdown 正文 (~${data.tokenEstimateL2} tokens)</span></h4>
+            <pre class="md-block">${escapeHtml(data.l2CompiledMd)}</pre>
+          </div>
+
+          ${data.rawText ? `
+          <div class="section-box">
+            <h4><span>Layer 1 只读原始资产源 (asset_raw_source: ${escapeHtml(data.rawSourceName)})</span></h4>
+            <pre class="md-block">${escapeHtml(data.rawText)}</pre>
+          </div>` : ''}
+        `;
+      } catch (err) {
+        showBanner('读取节点失败: ' + err.message, true);
+      }
+    }
+
+    async function batchActivateChecked() {
+      const ids = Array.from(state.checkedIds);
+      if (ids.length === 0) {
+        showBanner('请先在左侧树中勾选至少 1 个非目录资产节点', true);
+        return;
+      }
+      switchTab('tab-inspect');
+      try {
+        const data = await apiCall('/api/v1/wiki/activate', {
+          method: 'POST',
+          body: JSON.stringify({ nodeIds: ids })
+        });
+        const sqlUsed = document.getElementById('lastSqlCount').textContent;
+        document.getElementById('inspectEmptyState').style.display = 'none';
+        const box = document.getElementById('inspectContentBox');
+        box.style.display = 'grid';
+        box.innerHTML = `
+          <div class="section-box">
+            <h4>
+              <span>L1 批量激活结果 (${data.activatedCount} 个节点)</span>
+              <span class="badge verified">固定执行 ${escapeHtml(sqlUsed)} 条 SQL (零 N+1)</span>
+            </h4>
+            <div style="font-size:13px; color:var(--ink-secondary);">
+              本次加载 L1 要点共 <strong>${data.activatedL1Tokens}</strong> tokens，相比直接读取 L2 全文节省了 <strong>${data.avoidedL2Tokens}</strong> tokens。
+            </div>
+          </div>
+          ${data.nodes.map(n => `
+            <div class="section-box">
+              <h4>
+                <span>${escapeHtml(n.title)} <span class="slug-code">${escapeHtml(n.slug)}</span></span>
+                <span class="${statusBadgeClass(n.compileStatus)}">${escapeHtml(n.compileStatus)}</span>
+              </h4>
+              <pre class="md-block">${escapeHtml(n.l1Outline)}</pre>
+            </div>
+          `).join('')}
+        `;
+      } catch (err) {
+        showBanner('批量激活失败: ' + err.message, true);
+      }
+    }
+
+    async function loadLintAndLogs() {
+      const [lint, logs] = await Promise.all([
+        apiCall('/api/v1/wiki/lint'),
+        apiCall('/api/v1/wiki/logs?limit=25')
+      ]);
+
+      document.getElementById('lintSummaryBadges').innerHTML = `
+        <span class="badge ${lint.contradictionCount > 0 ? 'conflict' : ''}">冲突 ${lint.contradictionCount}</span>
+        <span class="badge ${lint.staleCount > 0 ? 'stale' : ''}">上游陈旧 ${lint.staleCount}</span>
+        <span class="badge">孤儿资产 ${lint.orphanCount}</span>
+        <span class="badge">断链 ${lint.brokenLinkCount}</span>
+      `;
+
+      const issueBox = document.getElementById('lintIssueList');
+      if (!lint.issues || lint.issues.length === 0) {
+        issueBox.innerHTML = '<div style="color:var(--ink-muted); font-size:12.5px;">当前可见空间无未消解健康告警。可点击「全量巡检」或「入库 v2 规范触发冲突」体验治理闭环。</div>';
+      } else {
+        issueBox.innerHTML = lint.issues.map(iss => `
+          <div class="issue-item sev-${iss.severity}">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+              <strong style="font-size:12px;">[${escapeHtml(iss.issueTypeLabel)}] ${escapeHtml(iss.primaryNodeTitle)}</strong>
+              <button type="button" class="resolve-btn" data-id="${iss.id}" style="padding:2px 7px; font-size:11px;">消解</button>
+            </div>
+            <div style="font-size:12px; color:var(--ink-primary);">${escapeHtml(iss.detailMsg)}</div>
+          </div>
+        `).join('');
+
+        issueBox.querySelectorAll('.resolve-btn').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            try {
+              await apiCall(`/api/v1/wiki/lint/${btn.dataset.id}/resolve`, { method: 'POST' });
+              showBanner('已确认消解告警 #' + btn.dataset.id);
+              await loadLintAndLogs();
+            } catch (e) {
+              showBanner(e.message, true);
+            }
+          });
+        });
+      }
+
+      const logBox = document.getElementById('wikiLogList');
+      logBox.innerHTML = (logs || []).map(l => `
+        <div class="log-item">
+          <div style="display:flex; justify-content:space-between; color:var(--ink-muted); margin-bottom:2px;">
+            <span class="slug-code">${escapeHtml(l.actionType)}</span>
+            <span>${escapeHtml(l.actor)}</span>
+          </div>
+          <div>${escapeHtml(l.summary)}</div>
+        </div>
+      `).join('');
+    }
+
+    async function injectBrandSpecV2Scenario() {
+      const coreSpace = state.nodes.find(n => n.slug === 'core-brand-vault') || state.nodes.find(n => n.assetType === 'SPACE');
+      if (!coreSpace) {
+        showBanner('当前身份无权访问核心品牌目录，请先切换为「星河品牌主理人」视角', true);
+        return;
+      }
+      try {
+        const res = await apiCall('/api/v1/wiki/ingest', {
+          method: 'POST',
+          body: JSON.stringify({
+            parentId: coreSpace.id,
+            slug: 'brand-spec-v2',
+            title: '星河饮品品牌视觉规范 v2 (2026夏季焕新版)',
+            assetType: 2,
+            sourceName: 'brand_visual_guideline_v2_summer.md',
+            rawText: `# 星河饮品品牌视觉规范 v2（2026夏季升级版）\n- 品牌主视觉标准色正式升级为：极光薄荷绿 #00C896，全面替代旧版 [[brand-spec-v1]] 的深海星蓝。\n- IP 协同：[[ip-star-cat]] 星河漫游猫胸前徽章与头盔光环同步切换为极光薄荷绿 #00C896。\n- 存量影响：所有仍在使用旧版深海蓝底纹的 [[spring-bottle-pack]] 瓶标素材须标记陈旧并重编译升级。`,
+            idempotencyKey: 'demo-brand-spec-v2-' + Date.now(),
+            compileImmediately: true
+          })
+        });
+        showBanner(`已入库并完成 Outbox 编译《品牌视觉规范 v2》，状态: ${res.compileStatus}，自动检出主色冲突并标记下游春季瓶标为 STALE！`);
+        await refreshAll(true);
+        await inspectSingleNode(res.nodeId);
+      } catch (err) {
+        showBanner('入库演示失败: ' + err.message, true);
+      }
+    }
+
+    async function runProgressiveAgentQuery() {
+      const btn = document.getElementById('runAgentQueryBtn');
+      btn.disabled = true;
+      btn.textContent = '渐进检索与推理中...';
+      try {
+        const publicSpace = state.nodes.find(n => n.slug === 'public-collab-kit') || state.nodes.find(n => n.assetType === 'SPACE');
+        const data = await apiCall('/api/v1/wiki/query', {
+          method: 'POST',
+          body: JSON.stringify({
+            question: document.getElementById('agentQuestionInput').value,
+            tokenBudget: Number(document.getElementById('tokenBudgetInput').value) || 1400,
+            commitAsArtifact: document.getElementById('commitArtifactChk').checked,
+            artifactParentId: publicSpace ? publicSpace.id : 0,
+            idempotencyKey: 'ui-query-' + Date.now()
+          })
+        });
+
+        const b = data.budgetBreakdown;
+        const box = document.getElementById('agentResultBox');
+        box.style.display = 'grid';
+
+        const alertsHtml = (data.governanceAlerts && data.governanceAlerts.length > 0)
+          ? `<div class="section-box" style="background:var(--warn-bg); border-color:var(--warn-border);">
+               <h4 style="color:var(--warn-fg); margin-bottom:6px;">编译层治理冲突/陈旧拦截提示</h4>
+               ${data.governanceAlerts.map(a => `<div style="font-size:12.5px;">• ${escapeHtml(a)}</div>`).join('')}
+             </div>`
+          : '';
+
+        box.innerHTML = `
+          <div class="section-box">
+            <h4>
+              <span>渐进上下文 Token 成本核算 (引擎: ${escapeHtml(data.providerUsed)})</span>
+              <span class="badge verified">相比全量塞入节省 ${b.tokenSavedPct}% Token</span>
+            </h4>
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>可见语料总节点</th>
+                  <th>传统全量 L2 Token</th>
+                  <th>L0 目录扫描</th>
+                  <th>L1 激活 (${b.activatedL1Count} 节点)</th>
+                  <th>L2 下钻 (${b.executedL2Count} 节点)</th>
+                  <th>实际注入总计</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>${b.visibleCorpusNodes}</td>
+                  <td>${b.fullCorpusL2Tokens} tok</td>
+                  <td>${b.discoveryL0Tokens} tok</td>
+                  <td>${b.activatedL1Tokens} tok</td>
+                  <td>${b.executedL2Tokens} tok</td>
+                  <td><strong>${b.totalInjectedTokens} tok</strong></td>
+                </tr>
+              </tbody>
+            </table>
+            <div style="margin-top:8px; font-size:12px; color:var(--ink-secondary);">
+              按需分层加载轨迹:
+              ${data.loadedTraces.map(t => `<span class="slug-code">${escapeHtml(t.slug)} [${escapeHtml(t.tierLoaded)}: ${t.tokensUsed}t]</span>`).join(' ')}
+            </div>
+          </div>
+
+          ${alertsHtml}
+
+          <div class="section-box">
+            <h4>
+              <span>Agent 执行产物输出</span>
+              ${data.committedArtifactNodeId ? `<span class="badge verified">已复利回写至资产树: ${escapeHtml(data.committedArtifactSlug)} (#${data.committedArtifactNodeId})</span>` : ''}
+            </h4>
+            <div class="prose-output">${escapeHtml(data.answerMarkdown)}</div>
+          </div>
+        `;
+
+        if (data.committedArtifactNodeId) {
+          await refreshAll(true);
+        }
+      } catch (err) {
+        showBanner('推理失败: ' + err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '执行渐进检索与生成';
+      }
+    }
+
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
+      document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === tabId));
+    }
+
+    async function refreshAll(bypassCache = false) {
+      await Promise.all([
+        loadProviderStatus(),
+        loadTree(bypassCache),
+        loadLintAndLogs()
+      ]);
+    }
+
+    // Event bindings
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    document.getElementById('principalSelect').addEventListener('change', async e => {
+      state.principal = e.target.value;
+      state.selectedNodeId = null;
+      state.checkedIds.clear();
+      document.getElementById('inspectContentBox').style.display = 'none';
+      document.getElementById('inspectEmptyState').style.display = 'block';
+      await refreshAll(false);
+      showBanner('已切换服务端鉴权视角为: ' + e.target.options[e.target.selectedIndex].text);
+    });
+
+    document.getElementById('toggleLlmConfigBtn').addEventListener('click', () => {
+      document.getElementById('llmConfigDrawer').classList.toggle('open');
+    });
+
+    document.getElementById('saveProviderBtn').addEventListener('click', async () => {
+      try {
+        await apiCall('/api/v1/wiki/providers', {
+          method: 'POST',
+          body: JSON.stringify({
+            defaultProvider: document.getElementById('providerSelect').value,
+            model: document.getElementById('deepseekModelInput').value,
+            apiKey: document.getElementById('deepseekKeyInput').value || null
+          })
+        });
+        document.getElementById('deepseekKeyInput').value = '';
+        await loadProviderStatus();
+        showBanner('已更新 LLM Provider 配置');
+      } catch (err) {
+        showBanner('配置失败: ' + err.message, true);
+      }
+    });
+
+    document.getElementById('refreshAllBtn').addEventListener('click', () => refreshAll(true));
+    document.getElementById('injectV2ConflictBtn').addEventListener('click', injectBrandSpecV2Scenario);
+    document.getElementById('batchActivateBtn').addEventListener('click', batchActivateChecked);
+
+    document.getElementById('toggleIngestFormBtn').addEventListener('click', () => {
+      document.getElementById('ingestFormBox').classList.toggle('open');
+    });
+    document.getElementById('cancelIngestBtn').addEventListener('click', () => {
+      document.getElementById('ingestFormBox').classList.remove('open');
+    });
+
+    document.getElementById('submitIngestBtn').addEventListener('click', async () => {
+      try {
+        const res = await apiCall('/api/v1/wiki/ingest', {
+          method: 'POST',
+          body: JSON.stringify({
+            parentId: Number(document.getElementById('ingestParentSelect').value || 0),
+            slug: document.getElementById('ingestSlug').value.trim(),
+            title: document.getElementById('ingestTitle').value.trim(),
+            assetType: Number(document.getElementById('ingestType').value),
+            sourceName: (document.getElementById('ingestSlug').value.trim() || 'doc') + '.md',
+            rawText: document.getElementById('ingestRawText').value,
+            idempotencyKey: 'manual-ingest-' + Date.now(),
+            compileImmediately: true
+          })
+        });
+        document.getElementById('ingestFormBox').classList.remove('open');
+        showBanner(`资产《${res.slug}》入库并编译完成，状态: ${res.compileStatus}`);
+        await refreshAll(true);
+        await inspectSingleNode(res.nodeId);
+      } catch (err) {
+        showBanner('入库失败: ' + err.message, true);
+      }
+    });
+
+    document.getElementById('fillPresetPromptBtn').addEventListener('click', () => {
+      document.getElementById('agentQuestionInput').value =
+        '请结合最新星河饮品品牌视觉规范与星河漫游猫 IP 角色设定，输出一份《2026夏季极光气泡水联名海报创编Brief》，并指出当前存量素材是否存在色值冲突风险。';
+    });
+
+    document.getElementById('runAgentQueryBtn').addEventListener('click', runProgressiveAgentQuery);
+
+    document.getElementById('runLintScanBtn').addEventListener('click', async () => {
+      try {
+        await apiCall('/api/v1/wiki/lint/scan', { method: 'POST' });
+        showBanner('全量图谱健康度巡检已完成');
+        await loadLintAndLogs();
+      } catch (err) {
+        showBanner('巡检受限: ' + err.message, true);
+      }
+    });
+
+    // MCP Preset Handlers
+    const mcpPayloads = {
+      'tools/list': { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
+      'discover': { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'wiki_discover_tree', arguments: { limit: 50, bypassCache: false } } },
+      'lint': { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'wiki_run_lint', arguments: {} } }
+    };
+    document.getElementById('mcpPayloadInput').value = JSON.stringify(mcpPayloads['tools/list'], null, 2);
+    document.querySelectorAll('.mcp-preset').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.getElementById('mcpPayloadInput').value = JSON.stringify(mcpPayloads[btn.dataset.method], null, 2);
+      });
+    });
+
+    document.getElementById('sendMcpBtn').addEventListener('click', async () => {
+      try {
+        const raw = document.getElementById('mcpPayloadInput').value;
+        const resp = await fetch('/mcp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Demo-Principal': state.principal },
+          body: raw
+        });
+        const json = await resp.json();
+        if (json._telemetry && typeof json._telemetry.sqlCount === 'number') {
+          document.getElementById('lastSqlCount').textContent = String(json._telemetry.sqlCount);
+        }
+        document.getElementById('mcpResponsePre').textContent = JSON.stringify(json, null, 2);
+      } catch (err) {
+        document.getElementById('mcpResponsePre').textContent = 'Error: ' + err.message;
+      }
+    });
+
+    // Initial boot
+    refreshAll(false).catch(err => showBanner('初始化失败: ' + err.message, true));
+  </script>
+</body>
+</html>
