@@ -9,6 +9,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
+/**
+ * Provider 路由与运行时配置：按请求或默认值选择 deepseek / deterministic；
+ * strictRemote=false 时 DeepSeek 未配置 Key 会自动回退确定性引擎，保证本地演示和测试可运行。
+ */
 @Component
 public class LlmProviderRouter {
 
@@ -40,11 +44,11 @@ public class LlmProviderRouter {
             if (deepSeekProvider.isAvailable()) {
                 return deepSeekProvider;
             }
-            // If caller explicitly asked for deepseek AND strictRemote is enabled, fail fast
+            // 调用方显式指定 deepseek 且开启 strictRemote 时快速失败，不静默降级
             if (strictRemote) {
                 throw new BizException(ErrorCode.LLM_PROVIDER_ERROR, deepSeekProvider.statusDescription());
             }
-            // Graceful fallback when DEEPSEEK_API_KEY is not yet configured so local demo & tests run smoothly
+            // 未配置 DEEPSEEK_API_KEY 时回退确定性引擎，保证本地演示与测试可用
             return deterministicProvider;
         }
         throw new BizException(ErrorCode.BAD_REQUEST, "Unsupported LLM provider: " + target + " (supported: deepseek, deterministic)");

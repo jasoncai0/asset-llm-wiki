@@ -8,6 +8,7 @@
         relation_note, deleted_at, created_by, created_at
     </sql>
 
+    <!-- 重编译时先软删该 source 的所有出边，再批量重建 -->
     <update id="softDeleteOutgoingBySource">
         UPDATE asset_wiki_link
         SET deleted_at = #{deletedAt}
@@ -16,6 +17,7 @@
           AND source_node_id = #{sourceNodeId}
     </update>
 
+    <!-- INSERT IGNORE 依赖唯一键 (tenant_id, source, target, link_type, deleted_at) 去重 -->
     <insert id="batchInsertLinks">
         INSERT IGNORE INTO asset_wiki_link (
             tenant_id, source_node_id, target_node_id, link_type,
@@ -29,7 +31,7 @@
         </foreach>
     </insert>
 
-    <!-- Uses UNION instead of OR to ensure MySQL hits both idx_link_tenant_source and idx_link_tenant_target -->
+    <!-- 双向查询用 UNION 代替 OR，分别命中 source 和 target 索引；一次批量查询固定开销 -->
     <select id="selectBidirectionalByNodeIds" resultType="site.jasoncai.assetwiki.domain.AssetWikiLinkEntity">
         SELECT <include refid="LinkColumns"/>
         FROM (

@@ -19,11 +19,10 @@ import site.jasoncai.assetwiki.mapper.AssetNodeMapper;
 import java.util.List;
 
 /**
- * Seeds the Lovart AI Design Agent workspace story on startup if Tenant 100 is empty.
- * Demonstrates:
- * - Multi-role Permission Tree (Owner full tree vs External Contractor restricted to /public-kit/)
- * - Pre-compiled Brand Spec v1 (#0044CC), Character IP, Product Doc, Packaging Material, and Confidentiality Spec
- * - Ready for interactive 1-click v2 Brand Spec Contradiction Ingest (#00C896) and Compounding Artifact Writeback!
+ * 启动时若租户 100 为空，则写入 Lovart AI 设计 Agent 的演示工作区数据，用于展示：
+ * - 多角色权限树：Owner 可见全树，外部外包仅限 /public-kit/ 子树
+ * - 预编译品牌规范 v1（#0044CC）、角色 IP、产品文档、包装素材和保密规范
+ * - 可直接演示一键摄入 v2 品牌规范（#00C896）触发事实冲突，以及产物复利回写
  */
 @Component
 public class DemoSeedRunner implements ApplicationRunner {
@@ -57,24 +56,24 @@ public class DemoSeedRunner implements ApplicationRunner {
         }
 
         log.info("Seeding Lovart AI Design Agent demo workspace for Tenant 100...");
-        // Create Root Space & Subspaces
+        // 创建根空间与子空间
         AssetNodeEntity rootSpace = createSpace(100L, 0L, "/", 0, "lovart-xinghe-root", "星河饮品品牌资产空间 (Lovart Workspace)");
         AssetNodeEntity coreBrandDir = createSpace(100L, rootSpace.getId(), rootSpace.getMaterializedPath(), 1,
                 "core-brand-vault", "核心品牌规范与配方库 (内部核心区)");
         AssetNodeEntity publicKitDir = createSpace(100L, rootSpace.getId(), rootSpace.getMaterializedPath(), 1,
                 "public-collab-kit", "外部联名与视觉素材库 (外包协同开放区)");
 
-        // Grant ACLs:
-        // 1. ROLE_BRAND_OWNER gets FULL_CONTROL on "/"
+        // 授予 ACL 权限：
+        // 1. 品牌主理人角色在根路径 / 拥有全部权限
         grantRole(100L, "ROLE_BRAND_OWNER", 0L, "/", PermBit.FULL_CONTROL);
-        // 2. ROLE_CONTRACTOR gets READ_ALL + WRITE_INGEST ONLY on publicKitDir subtree! (Cannot see coreBrandDir!)
+        // 2. 外包角色只在 publicKitDir 子树拥有读+写权限，看不到 coreBrandDir
         grantRole(100L, "ROLE_CONTRACTOR", publicKitDir.getId(), publicKitDir.getMaterializedPath(),
                 PermBit.READ_ALL | PermBit.WRITE_INGEST);
-        // 3. Tenant 200 isolated admin
+        // 3. 租户 200 的隔离管理员
         AssetNodeEntity rivalRoot = createSpace(200L, 0L, "/", 0, "tenant200-space", "极光数码租户独立空间 (Tenant 200)");
         grantRole(200L, "ROLE_TENANT_ADMIN", rivalRoot.getId(), rivalRoot.getMaterializedPath(), PermBit.FULL_CONTROL);
 
-        // Run initial asset ingestion & compilation using deterministic compiler so startup never depends on network
+        // 启动时用确定性引擎完成初始资产摄入和编译，不依赖外网
         try {
             PrincipalContext.set(PrincipalContext.resolvePreset("lovart-owner"));
 
@@ -197,7 +196,7 @@ public class DemoSeedRunner implements ApplicationRunner {
     private void grantRole(long tenantId, String roleCode, long nodeId, String pathPrefix, int permMask) {
         AssetAclEntity acl = new AssetAclEntity();
         acl.setTenantId(tenantId);
-        acl.setSubjectType(2); // ROLE
+        acl.setSubjectType(2); // 2 = ROLE
         acl.setSubjectId(roleCode);
         acl.setGrantNodeId(nodeId);
         acl.setGrantPathPrefix(pathPrefix);

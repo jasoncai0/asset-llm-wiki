@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import site.jasoncai.assetwiki.domain.AssetRawSourceEntity;
 
+/** asset_raw_source 原始资料读写：按租户幂等键查询与按 id 读取。 */
 @Mapper
 public interface AssetRawSourceMapper {
 

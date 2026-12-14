@@ -11,12 +11,13 @@ import jakarta.validation.constraints.Size;
 import java.time.LocalDateTime;
 import java.util.List;
 
+/** 对外 API 的请求/响应 DTO 契约：record 只承载字段与 Bean Validation，不含业务逻辑。 */
 public final class WikiDtos {
 
     private WikiDtos() {
     }
 
-    // --- Discovery (L0) ---
+    // --- 发现层（L0）：目录节点摘要 ---
     public record L0NodeItem(
             long id,
             long parentId,
@@ -52,7 +53,7 @@ public final class WikiDtos {
     ) {
     }
 
-    // --- Activation (L1) ---
+    // --- 激活层（L1）：定向加载大纲与 1 跳关系 ---
     public record ActivateRequest(
             @NotEmpty(message = "nodeIds must not be empty")
             @Size(max = 50, message = "nodeIds batch size must be <= 50")
@@ -95,7 +96,7 @@ public final class WikiDtos {
     ) {
     }
 
-    // --- Execution (L2) ---
+    // --- 执行层（L2）：完整编译正文与原始资料 ---
     public record ExecuteNodeResponse(
             long id,
             long parentId,
@@ -118,7 +119,7 @@ public final class WikiDtos {
     ) {
     }
 
-    // --- Ingest Raw Asset ---
+    // --- 摄入原始资料并触发异步编译 ---
     public record IngestAssetRequest(
             @NotNull(message = "parentId is required")
             @Min(value = 0, message = "parentId must be >= 0")
@@ -164,7 +165,7 @@ public final class WikiDtos {
     ) {
     }
 
-    // --- Progressive Query & Compounding Writeback ---
+    // --- 渐进式问答与产物复利回写 ---
     public record ProgressiveQueryRequest(
             @NotBlank(message = "question is required")
             @Size(max = 2000, message = "question length <= 2000")
@@ -217,7 +218,7 @@ public final class WikiDtos {
     ) {
     }
 
-    // --- Commit Artifact Explicitly ---
+    // --- 显式提交 Agent 产物 ---
     public record CommitArtifactRequest(
             @NotNull(message = "parentId is required")
             Long parentId,
@@ -247,7 +248,7 @@ public final class WikiDtos {
     ) {
     }
 
-    // --- Lint & Audit Logs ---
+    // --- 治理 Lint 与审计日志 ---
     public record LintIssueView(
             long id,
             long primaryNodeId,

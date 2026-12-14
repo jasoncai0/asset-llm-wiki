@@ -11,6 +11,7 @@ import site.jasoncai.assetwiki.domain.OutboxEventEntity;
 import java.time.LocalDateTime;
 import java.util.List;
 
+/** outbox_event 异步事件：0=PENDING、1=PROCESSING、2=DONE、3=FAILED，认领使用 version 乐观锁。 */
 @Mapper
 public interface OutboxEventMapper {
 

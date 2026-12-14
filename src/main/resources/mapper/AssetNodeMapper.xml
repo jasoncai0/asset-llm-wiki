@@ -64,6 +64,7 @@
           </foreach>
     </select>
 
+    <!-- 租户目录使用 id keyset 分页，禁用深分页 OFFSET -->
     <select id="selectTenantCatalogKeyset" resultType="site.jasoncai.assetwiki.domain.AssetNodeEntity">
         SELECT <include refid="CatalogColumns"/>
         FROM asset_node
@@ -90,6 +91,7 @@
         LIMIT #{limit}
     </select>
 
+    <!-- 编译状态更新全部带 version 乐观锁，并校验 tenant_id -->
     <update id="markPendingCompileWithVersion">
         UPDATE asset_node
         SET compile_status = 1,

@@ -2,6 +2,7 @@ package site.jasoncai.assetwiki.domain;
 
 import java.time.LocalDateTime;
 
+/** 对应 asset_lint_issue：治理问题单，issue_status 1=OPEN、2=RESOLVED，关联主节点与相关节点。 */
 public class AssetLintIssueEntity {
     private Long id;
     private Long tenantId;

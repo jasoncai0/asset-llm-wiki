@@ -10,8 +10,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Zero-API-key deterministic compiler & reasoning fallback engine.
- * Enables offline integration tests and instant Console walkthroughs when DEEPSEEK_API_KEY is not yet configured.
+ * 零 API Key 的确定性编译与问答回退引擎。
+ * 用于离线集成测试，以及未配置 DEEPSEEK_API_KEY 时的控制台即时演示。
  */
 @Component
 public class DeterministicLlmProvider implements LlmProvider {

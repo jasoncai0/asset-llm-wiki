@@ -2,6 +2,7 @@ package site.jasoncai.assetwiki.domain;
 
 import java.time.LocalDateTime;
 
+/** 对应 asset_wiki_log：只追加的节点演进审计日志。 */
 public class AssetWikiLogEntity {
     private Long id;
     private Long tenantId;

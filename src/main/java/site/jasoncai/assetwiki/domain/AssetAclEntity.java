@@ -2,6 +2,7 @@ package site.jasoncai.assetwiki.domain;
 
 import java.time.LocalDateTime;
 
+/** 对应 asset_acl：按主体（用户/角色）对资源树前缀授予权限位掩码，主体类型 1=USER、2=ROLE。 */
 public class AssetAclEntity {
     private Long id;
     private Long tenantId;

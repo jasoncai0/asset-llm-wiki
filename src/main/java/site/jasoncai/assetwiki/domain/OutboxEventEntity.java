@@ -2,6 +2,7 @@ package site.jasoncai.assetwiki.domain;
 
 import java.time.LocalDateTime;
 
+/** 对应 outbox_event：异步编译事件，event_status 0=PENDING、1=PROCESSING、2=DONE、3=FAILED。 */
 public class OutboxEventEntity {
     private Long id;
     private Long tenantId;

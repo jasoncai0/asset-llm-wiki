@@ -2,6 +2,7 @@ package site.jasoncai.assetwiki.common;
 
 import org.slf4j.MDC;
 
+/** 统一响应结构，附带 traceId 与本次请求 SQL 条数，便于观测与集成测试断言。 */
 public record ApiResponse<T>(
         int code,
         String message,

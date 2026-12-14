@@ -3,6 +3,7 @@
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="site.jasoncai.assetwiki.mapper.AssetNodeContentMapper">
 
+    <!-- L1 查询显式不返回 l2_compiled_md，避免激活阶段搬运大字段 -->
     <select id="selectL1OutlineByNodeIds" resultType="site.jasoncai.assetwiki.domain.AssetNodeContentEntity">
         SELECT node_id, tenant_id, l1_outline, schema_version, compiler_provider, version, updated_at
         FROM asset_node_content
@@ -32,6 +33,7 @@
           </foreach>
     </select>
 
+    <!-- 按主键 node_id upsert，version 每次自增 -->
     <insert id="upsertContent">
         INSERT INTO asset_node_content (
             node_id, tenant_id, l1_outline, l2_compiled_md,

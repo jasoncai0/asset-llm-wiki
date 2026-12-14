@@ -1,5 +1,6 @@
 package site.jasoncai.assetwiki.domain;
 
+/** 治理问题类型枚举：FACT_CONTRADICTION(1)、UPSTREAM_STALE(2)、ORPHAN_ASSET(3)、BROKEN_LINK(4)。 */
 public enum LintIssueType {
     FACT_CONTRADICTION(1, "FACT_CONTRADICTION", "事实/参数冲突"),
     UPSTREAM_STALE(2, "UPSTREAM_STALE", "上游变更致陈旧"),

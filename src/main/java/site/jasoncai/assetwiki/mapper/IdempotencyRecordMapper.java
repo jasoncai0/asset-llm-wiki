@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import site.jasoncai.assetwiki.domain.IdempotencyRecordEntity;
 
+/** idempotency_record 幂等记录：按租户 + 操作类型 + 幂等键定位已完成请求。 */
 @Mapper
 public interface IdempotencyRecordMapper {
 

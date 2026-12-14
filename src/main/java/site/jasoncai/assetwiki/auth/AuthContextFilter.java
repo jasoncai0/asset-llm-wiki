@@ -16,6 +16,10 @@ import site.jasoncai.assetwiki.common.SqlCountHolder;
 import java.io.IOException;
 import java.util.UUID;
 
+/**
+ * 请求上下文过滤器：解析演示身份写入 ThreadLocal，生成 traceId，并统计本次请求的 SQL 条数与耗时。
+ * finally 中清理 ThreadLocal/MDC，避免线程池复用时串租户或泄漏 traceId。
+ */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 public class AuthContextFilter extends OncePerRequestFilter {
@@ -26,6 +30,7 @@ public class AuthContextFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request,
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
+        // 优先复用调用方传入的 traceId；未传时生成本地短 ID，并限制长度避免日志被撑爆
         String incomingTrace = request.getHeader("X-Trace-Id");
         String traceId = (incomingTrace != null && !incomingTrace.isBlank() && incomingTrace.length() <= 64)
                 ? incomingTrace.trim()
@@ -36,6 +41,7 @@ public class AuthContextFilter extends OncePerRequestFilter {
         long startNs = System.nanoTime();
 
         try {
+            // 演示环境用请求头选择预置身份；生产环境应由网关注入可信身份
             String principalHeader = request.getHeader("X-Demo-Principal");
             PrincipalContext.AuthPrincipal principal = PrincipalContext.resolvePreset(principalHeader);
             PrincipalContext.set(principal);
@@ -45,6 +51,7 @@ public class AuthContextFilter extends OncePerRequestFilter {
         } finally {
             int sqlCount = SqlCountHolder.getCount();
             long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
+            // 仅记录 API/MCP 请求；清理动作放在 finally 中，异常路径也不会残留上下文
             if (request.getRequestURI().startsWith("/api/") || request.getRequestURI().startsWith("/mcp")) {
                 PrincipalContext.AuthPrincipal p = null;
                 try {

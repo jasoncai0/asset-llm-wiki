@@ -18,8 +18,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Model Context Protocol (MCP) JSON-RPC 2.0 Server Endpoint (/mcp).
- * Exposes AssetWiki OS system calls as standardized MCP tools with 3-layer permission enforcement.
+ * MCP（Model Context Protocol）JSON-RPC 2.0 端点（/mcp）。
+ * 把 AssetWiki OS 的查询、摄入和治理能力暴露为标准 MCP 工具，并复用三层权限校验。
  */
 @RestController
 @RequestMapping("/mcp")

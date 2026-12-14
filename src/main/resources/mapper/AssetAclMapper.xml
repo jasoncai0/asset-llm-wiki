@@ -18,6 +18,7 @@
         )
     </insert>
 
+    <!-- 用户授权与角色授权用 UNION ALL 一次取回，前缀匹配在应用层完成 -->
     <select id="selectGrantsForPrincipal" resultType="site.jasoncai.assetwiki.domain.AssetAclEntity">
         SELECT <include refid="AclColumns"/>
         FROM asset_acl

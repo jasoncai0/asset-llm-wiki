@@ -35,8 +35,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Progressive Context Engine implementing Discovery (L0) -> Activation (L1) -> Execution (L2) -> Compounding Writeback.
- * Strictly guarantees O(1) constant SQL queries independent of node count N (zero N+1).
+ * 渐进式上下文引擎：发现（L0）→ 激活（L1）→ 执行（L2）→ 产物复利回写。
+ * SQL 条数与节点数量 N 无关，保持常量级，杜绝 N+1 查询。
  */
 @Service
 public class ProgressiveWikiService {
@@ -183,10 +183,10 @@ public class ProgressiveWikiService {
         PrincipalContext.AuthPrincipal principal = PrincipalContext.required();
         List<Long> distinctIds = new ArrayList<>(new LinkedHashSet<>(requestedNodeIds));
 
-        // SQL #1: Load ACL grants
+        // SQL #1：加载当前身份在租户内的全部 ACL 授权
         PermissionTreeGuard.GrantSnapshot grantSnapshot = permissionTreeGuard.loadSnapshot(principal);
 
-        // SQL #2: Batch load target nodes
+        // SQL #2：批量加载目标节点，避免逐节点查询
         List<AssetNodeEntity> nodes = assetNodeMapper.selectByIds(principal.tenantId(), distinctIds);
         if (nodes.size() != distinctIds.size()) {
             throw new BizException(ErrorCode.NOT_FOUND, "部分请求的资产节点不存在或已被归档");
@@ -195,7 +195,7 @@ public class ProgressiveWikiService {
             grantSnapshot.requireAccess(node, PermBit.DISCOVER_L0_L1);
         }
 
-        // SQL #3: Batch load ONLY L1 outline column (no MEDIUMTEXT L2!)
+        // SQL #3：批量只取 L1 大纲列，不读取 MEDIUMTEXT 的 L2 正文
         List<AssetNodeContentEntity> l1Contents = assetNodeContentMapper.selectL1OutlineByNodeIds(
                 principal.tenantId(), distinctIds);
         Map<Long, AssetNodeContentEntity> contentMap = new HashMap<>(l1Contents.size() * 2);
@@ -203,7 +203,7 @@ public class ProgressiveWikiService {
             contentMap.put(c.getNodeId(), c);
         }
 
-        // SQL #4: Batch load 1-hop bidirectional links via UNION indexed query
+        // SQL #4：用 UNION 索引查询批量取 1 跳双向关系边
         List<AssetWikiLinkEntity> links = assetWikiLinkMapper.selectBidirectionalByNodeIds(
                 principal.tenantId(), distinctIds, 200);
 
@@ -322,19 +322,19 @@ public class ProgressiveWikiService {
             fullCorpusL2Tokens += Math.max(40, n.getTokenEstimateL2() != null ? n.getTokenEstimateL2() : 120);
         }
 
-        // Rank visible L0 nodes against user question
+        // 按问题与可见 L0 摘要的相关度排序，挑选候选节点
         List<ScoredNode> ranked = nonSpaceNodes.stream()
                 .map(n -> new ScoredNode(n, scoreRelevance(req.question(), n)))
                 .sorted(Comparator.comparingInt(ScoredNode::score).reversed())
                 .toList();
 
-        // Select top up to 5 candidates for L1 Activation
+        // 最多取 5 个候选进入 L1 激活预算
         List<Long> l1TargetIds = ranked.stream()
                 .limit(5)
                 .map(sn -> sn.node().getId())
                 .toList();
 
-        // Batch load L1 outlines & bidirectional links (2 constant SQLs, zero N+1!)
+        // 批量加载 L1 大纲与双向边：固定 2 条 SQL，不随节点数增长
         Map<Long, AssetNodeContentEntity> l1Map = new HashMap<>();
         for (AssetNodeContentEntity c : assetNodeContentMapper.selectL1OutlineByNodeIds(principal.tenantId(), l1TargetIds)) {
             l1Map.put(c.getNodeId(), c);
@@ -342,7 +342,7 @@ public class ProgressiveWikiService {
         List<AssetWikiLinkEntity> relatedLinks = assetWikiLinkMapper.selectBidirectionalByNodeIds(
                 principal.tenantId(), l1TargetIds, 100);
 
-        // Fetch active lint alerts on tenant (1 constant SQL) to surface contradictions/staleness to Agent
+        // 读取租户开放 Lint 告警（固定 1 条 SQL），把冲突与陈旧状态暴露给 Agent
         List<AssetLintIssueEntity> openIssues = assetLintIssueMapper.selectOpenIssuesKeyset(principal.tenantId(), 0L, 50);
         Set<Long> selectedIdSet = new LinkedHashSet<>(l1TargetIds);
         List<String> governanceAlerts = new ArrayList<>();
@@ -351,7 +351,7 @@ public class ProgressiveWikiService {
                 governanceAlerts.add(issue.getDetailMsg());
             }
         }
-        // Also inspect CONTRADICTS edges
+        // 额外汇总 1 跳内的 CONTRADICTS 边说明
         for (AssetWikiLinkEntity link : relatedLinks) {
             if (link.getLinkType() == LinkType.CONTRADICTS.getCode() && !link.getRelationNote().isBlank()) {
                 String note = "图谱冲突边告警：" + link.getRelationNote();
@@ -361,8 +361,8 @@ public class ProgressiveWikiService {
             }
         }
 
-        // Progressive Token Budget allocation:
-        // Step A: Decide L2 drill-down targets in memory first (zero DB queries inside loops!)
+        // 渐进式 Token 预算分配：
+        // Step A：先在内存中决定需要下钻 L2 的节点，避免在循环里查库
         int plannedBudget = req.tokenBudget();
         List<Long> l2DrillIds = new ArrayList<>(2);
         for (int i = 0; i < ranked.size() && i < 5; i++) {
@@ -375,7 +375,7 @@ public class ProgressiveWikiService {
             }
         }
 
-        // Step B: Single batch IN query for L2 full markdown outside the loop (O(1) SQL!)
+        // Step B：循环外一次 IN 批量查询 L2 完整 Markdown（固定 SQL 数）
         Map<Long, AssetNodeContentEntity> l2Map = new HashMap<>();
         if (!l2DrillIds.isEmpty()) {
             for (AssetNodeContentEntity fc : assetNodeContentMapper.selectFullByNodeIds(principal.tenantId(), l2DrillIds)) {
@@ -441,7 +441,7 @@ public class ProgressiveWikiService {
             }
         }
 
-        // Call LLM OUTSIDE any DB transaction
+        // LLM 调用放在数据库事务之外，避免长事务占用连接
         LlmProvider provider = llmProviderRouter.resolve(req.preferredProvider());
         WikiLlmModels.WikiQueryAnswer answer = provider.answerWithContext(
                 new WikiLlmModels.WikiQueryPrompt(req.question(), req.tokenBudget(), slices, governanceAlerts)
@@ -539,7 +539,7 @@ public class ProgressiveWikiService {
         String summary = node.getL0Summary() != null ? node.getL0Summary().toLowerCase() : "";
         String slug = node.getSlug() != null ? node.getSlug().toLowerCase() : "";
 
-        // Prioritize active verified & newer specs, also surface conflict nodes so warnings aren't missed
+        // 优先已编译且较新的节点，同时保留冲突节点，避免告警被截断遗漏
         if (node.getCompileStatus() == CompileStatus.ACTIVE_VERIFIED.getCode()) {
             score += 15;
         } else if (node.getCompileStatus() == CompileStatus.CONFLICT_DETECTED.getCode()) {
@@ -552,7 +552,7 @@ public class ProgressiveWikiService {
             score += 10;
         }
 
-        // Tokenize 2-char Chinese bigrams and ASCII words for lightweight L0 orientation scoring
+        // 使用中文二元组和 ASCII 单词做轻量 L0 相关性打分
         for (String token : slug.split("[-_]")) {
             if (token.length() >= 2 && q.contains(token)) {
                 score += 25;

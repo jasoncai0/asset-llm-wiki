@@ -2,6 +2,7 @@ package site.jasoncai.assetwiki.domain;
 
 import java.time.LocalDateTime;
 
+/** 对应 asset_node_content：与节点 1:1 的大文本分表，保存 L1 大纲和 L2 编译全文，避免撑大主表。 */
 public class AssetNodeContentEntity {
     private Long nodeId;
     private Long tenantId;

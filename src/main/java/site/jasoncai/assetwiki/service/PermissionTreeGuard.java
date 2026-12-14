@@ -14,10 +14,10 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * Three-layer server-side Permission Guard:
- * 1. Tenant isolation (principal.tenantId == node.tenantId)
- * 2. Resource tree inheritance via Materialized Path prefix matching
- * 3. Bitmask capability verification (L0/L1 Discover, L2/Raw Read, Write/Ingest, Admin/Lint)
+ * 服务端三层权限校验：
+ * 1. 租户隔离：principal.tenantId 必须等于节点所属租户
+ * 2. 资源树继承：按物化路径前缀匹配，授权覆盖整棵子树
+ * 3. 能力位掩码校验：L0/L1 发现、L2/原始资料读取、写入/摄入、管理/Lint
  */
 @Component
 public class PermissionTreeGuard {
@@ -91,7 +91,7 @@ public class PermissionTreeGuard {
             return new GrantSnapshot(principal, grants, true, List.of("/"));
         }
 
-        // Deduplicate covering prefixes (e.g., if /1/2/ and /1/2/5/ exist, keep /1/2/)
+        // 去重有包含关系的路径前缀：已有 /1/2/ 时丢弃 /1/2/5/，避免重复计算
         candidates.sort(Comparator.comparingInt(String::length));
         List<String> minimalPrefixes = new ArrayList<>();
         for (String p : candidates) {

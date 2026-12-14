@@ -10,14 +10,14 @@ import java.util.List;
 public interface AssetNodeContentMapper {
 
     /**
-     * Progressive Loading L1: explicitly selects ONLY l1_outline metadata,
-     * never pulling MEDIUMTEXT l2_compiled_md across the wire during Activation!
+     * L1 激活：只查 l1_outline 等元数据，绝对不带 MEDIUMTEXT 类型的 l2_compiled_md，
+     * 控制每次激活返回的数据量。
      */
     List<AssetNodeContentEntity> selectL1OutlineByNodeIds(@Param("tenantId") long tenantId,
                                                           @Param("nodeIds") List<Long> nodeIds);
 
     /**
-     * Progressive Loading L2: fetches full compiled Markdown for targeted Execution node(s).
+     * L2 执行：仅对明确命中的目标节点读取完整编译 Markdown。
      */
     AssetNodeContentEntity selectFullByNodeId(@Param("tenantId") long tenantId,
                                               @Param("nodeId") long nodeId);

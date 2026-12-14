@@ -13,6 +13,7 @@ import org.springframework.context.annotation.Configuration;
 import javax.sql.DataSource;
 import java.util.List;
 
+/** 为所有 DataSource 包一层 datasource-proxy，统一记录 JDBC 执行次数与 SQL 预览。 */
 @Configuration
 public class DataSourceProxyConfig {
 
@@ -44,7 +45,7 @@ public class DataSourceProxyConfig {
                 SqlCountHolder.recordQuery("UNKNOWN");
                 return;
             }
-            // Count 1 JDBC round-trip execution (even for batch executeBatch), recording first SQL preview
+            // 一次 JDBC 执行（包括 executeBatch）计为 1 次 SQL，并记录第一条 SQL 预览
             SqlCountHolder.recordQuery(queryInfoList.getFirst().getQuery());
         }
     }

@@ -25,12 +25,12 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Phase-1 Primary LLM Provider: DeepSeek (OpenAI-compatible Chat Completions + JSON Output + Prefix Cache Affinity).
- * Follows backend-standards.md:
- * - Explicit connect/read timeouts
- * - Bounded retry with exponential backoff + jitter
- * - SSRF host & IP validation (blocks loopback/private/link-local/cloud metadata addresses)
- * - API key never logged or persisted to DB
+ * 主 LLM Provider：DeepSeek（OpenAI 兼容 Chat Completions + JSON 输出 + 前缀缓存亲和）。
+ * 遵循后端规范：
+ * - 显式 connect/read 超时
+ * - 有限重试 + 指数退避 + 抖动
+ * - SSRF 校验（拦截回环、内网、链路本地与云元数据地址）
+ * - API Key 不写日志、不落库
  */
 @Component
 public class DeepSeekLlmProvider implements LlmProvider {
@@ -39,7 +39,7 @@ public class DeepSeekLlmProvider implements LlmProvider {
     private static final Pattern HEX_COLOR_PATTERN = Pattern.compile("#[0-9A-Fa-f]{6}");
 
     /**
-     * Static schema.md system instruction placed at prefix position 0 to maximize DeepSeek KV Prompt Cache hits.
+     * schema.md 静态系统指令放在前缀位置 0，尽量命中 DeepSeek KV Prompt Cache。
      */
     private static final String STATIC_WIKI_SCHEMA_PROMPT = """
             You are AssetWiki-OS Compiler & Context Reasoning Engine.

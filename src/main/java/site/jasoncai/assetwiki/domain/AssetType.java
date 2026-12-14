@@ -1,5 +1,6 @@
 package site.jasoncai.assetwiki.domain;
 
+/** 资产类型枚举：code 为数据库落库值，未知值降级为 WIKI_CONCEPT。 */
 public enum AssetType {
     SPACE(1, "SPACE", "空间目录"),
     BRAND_SPEC(2, "BRAND_SPEC", "品牌规范"),

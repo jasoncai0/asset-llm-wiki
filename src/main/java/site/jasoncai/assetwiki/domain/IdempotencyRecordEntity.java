@@ -2,6 +2,7 @@ package site.jasoncai.assetwiki.domain;
 
 import java.time.LocalDateTime;
 
+/** 对应 idempotency_record：按租户 + 操作类型 + 幂等键记录目标实体，保证写接口幂等。 */
 public class IdempotencyRecordEntity {
     private Long id;
     private Long tenantId;

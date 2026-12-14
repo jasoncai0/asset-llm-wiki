@@ -27,13 +27,13 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Wiki Health & Governance Engine (Karpathy Lint loop + Enterprise Asset Hygiene).
- * Detects:
- * 1. FACT_CONTRADICTION (compile-time parameter/spec clashes)
- * 2. UPSTREAM_STALE (downstream assets whose upstream spec changed)
- * 3. ORPHAN_ASSET (non-directory assets with zero incoming and zero outgoing wiki links)
- * 4. BROKEN_LINK (edges referencing missing or soft-deleted nodes)
- * Executes in O(1) constant batch SQL queries without N+1 loops.
+ * Wiki 健康与治理引擎（Karpathy Lint 循环 + 企业资产卫生检查）。
+ * 检测 4 类问题：
+ * 1. FACT_CONTRADICTION：编译期发现的参数/规范冲突
+ * 2. UPSTREAM_STALE：上游规范变化导致的下游资产陈旧
+ * 3. ORPHAN_ASSET：非目录资产没有任何入边和出边
+ * 4. BROKEN_LINK：关系边指向已删除或不存在的节点
+ * 全程使用固定条数的批量 SQL，不出现 N+1 循环查询。
  */
 @Service
 public class WikiLintService {

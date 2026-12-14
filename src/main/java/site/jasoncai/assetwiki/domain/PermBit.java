@@ -1,5 +1,6 @@
 package site.jasoncai.assetwiki.domain;
 
+/** 权限位掩码常量：可组合成 READ_ALL 和 FULL_CONTROL，不应写入数据库之外的值。 */
 public final class PermBit {
     public static final int DISCOVER_L0_L1 = 1;
     public static final int READ_L2_RAW = 2;

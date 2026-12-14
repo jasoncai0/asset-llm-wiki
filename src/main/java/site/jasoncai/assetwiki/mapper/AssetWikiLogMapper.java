@@ -9,6 +9,7 @@ import site.jasoncai.assetwiki.domain.AssetWikiLogEntity;
 
 import java.util.List;
 
+/** asset_wiki_log 只追加日志：按租户倒序取最近日志。 */
 @Mapper
 public interface AssetWikiLogMapper {
 

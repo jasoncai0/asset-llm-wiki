@@ -2,6 +2,7 @@ package site.jasoncai.assetwiki.domain;
 
 import java.time.LocalDateTime;
 
+/** 对应 asset_raw_source：不可变原始资料，记录内容哈希与幂等键，供回溯与重编译。 */
 public class AssetRawSourceEntity {
     private Long id;
     private Long tenantId;

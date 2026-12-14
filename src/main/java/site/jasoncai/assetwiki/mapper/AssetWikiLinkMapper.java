@@ -6,6 +6,7 @@ import site.jasoncai.assetwiki.domain.AssetWikiLinkEntity;
 
 import java.util.List;
 
+/** asset_wiki_link 关系边读写：出边按 source 整体软删后批量重建，双向读取使用 UNION 索引查询。 */
 @Mapper
 public interface AssetWikiLinkMapper {
 

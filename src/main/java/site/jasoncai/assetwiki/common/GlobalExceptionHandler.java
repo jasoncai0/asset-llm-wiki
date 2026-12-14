@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.util.stream.Collectors;
 
+/** 全局异常转换：BizException 按 ErrorCode 映射 HTTP 状态码，校验失败与未预期异常统一包装为 ApiResponse。 */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 

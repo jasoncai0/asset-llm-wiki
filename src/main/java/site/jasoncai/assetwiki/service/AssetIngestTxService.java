@@ -42,11 +42,11 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Pure Local DB Transaction Service.
- * REDLINE ENFORCEMENT (backend-standards.md Section 2):
- * Every @Transactional method in this class executes ONLY local MySQL SQL statements.
- * ZERO HTTP / LLM / RPC / File IO calls are permitted inside any transaction here.
- * Cache invalidation is strictly deferred to TransactionSynchronization.afterCommit.
+ * 纯本地数据库事务服务。
+ * 红线约束（后端规范第 2 节）：
+ * 本类每个 @Transactional 方法只执行本地 MySQL SQL，
+ * 事务内禁止任何 HTTP / LLM / RPC / 文件 IO；
+ * 缓存失效严格延后到 TransactionSynchronization.afterCommit。
  */
 @Service
 public class AssetIngestTxService {
@@ -89,7 +89,7 @@ public class AssetIngestTxService {
         PrincipalContext.AuthPrincipal principal = PrincipalContext.required();
         long tenantId = principal.tenantId();
 
-        // 1. Idempotency check
+        // 1. 幂等检查：同一 operation + key 直接返回既有结果
         AssetRawSourceEntity existingRaw = assetRawSourceMapper.selectByIdempotencyKey(tenantId, req.idempotencyKey());
         if (existingRaw != null) {
             AssetNodeEntity existingNode = assetNodeMapper.selectById(tenantId, existingRaw.getTargetNodeId());
@@ -106,7 +106,7 @@ public class AssetIngestTxService {
             );
         }
 
-        // 2. Server-side permission check on parent directory / space
+        // 2. 服务端校验父目录/空间写权限，不能信任前端
         PermissionTreeGuard.GrantSnapshot grantSnapshot = permissionTreeGuard.loadSnapshot(principal);
         String parentPath = "/";
         int parentDepth = -1;
@@ -122,7 +122,7 @@ public class AssetIngestTxService {
             }
         }
 
-        // 3. Create or optimistic-lock update target asset_node
+        // 3. 创建或按乐观锁更新目标 asset_node
         AssetNodeEntity targetNode = assetNodeMapper.selectBySlug(tenantId, req.slug());
         boolean isNewNode = (targetNode == null);
         if (isNewNode) {
@@ -152,7 +152,7 @@ public class AssetIngestTxService {
             grantSnapshot.requireAccess(targetNode, PermBit.WRITE_INGEST);
         }
 
-        // 4. Insert immutable raw source
+        // 4. 写入不可变原始资料并记录内容哈希
         AssetRawSourceEntity rawEntity = new AssetRawSourceEntity();
         rawEntity.setTenantId(tenantId);
         rawEntity.setTargetNodeId(targetNode.getId());
@@ -171,7 +171,7 @@ public class AssetIngestTxService {
             throw new BizException(ErrorCode.CONFLICT_VERSION);
         }
 
-        // 5. Enqueue Outbox event for asynchronous LLM compilation
+        // 5. 写入 Outbox 事件，交给异步编译流程
         OutboxEventEntity outbox = new OutboxEventEntity();
         outbox.setTenantId(tenantId);
         outbox.setEventType("COMPILE_ASSET");
@@ -180,11 +180,11 @@ public class AssetIngestTxService {
         outbox.setPreferredProvider(req.preferredProvider() != null ? req.preferredProvider().trim() : "");
         outboxEventMapper.insertEvent(outbox);
 
-        // 6. Append chronological evolution log (log.md equivalent)
+        // 6. 追加按时间演进的审计日志
         appendLog(tenantId, targetNode.getId(), 1, "user:" + principal.userId(),
                 "入库原始资产《" + req.title() + "》(source=" + req.sourceName() + ")，已投递 Outbox 编译队列");
 
-        // 7. Cache-Aside: invalidate L0 cache AFTER transaction commit
+        // 7. 缓存旁路：事务提交后再删除 L0 缓存，避免脏读
         l0CatalogCache.invalidateTenantAfterCommit(tenantId);
 
         return new WikiDtos.IngestAssetResponse(
@@ -251,7 +251,7 @@ public class AssetIngestTxService {
         int tokenL1 = BatchUtils.estimateTokens(result.l1Outline());
         int tokenL2 = BatchUtils.estimateTokens(result.l2CompiledMd());
 
-        // 1. Optimistic-lock update on asset_node
+        // 1. 按乐观锁版本更新 asset_node
         int updated = assetNodeMapper.updateCompiledWithVersion(
                 tenantId,
                 nodeId,
@@ -268,7 +268,7 @@ public class AssetIngestTxService {
             throw new BizException(ErrorCode.CONFLICT_VERSION, "Concurrent update detected while applying Wiki compile result");
         }
 
-        // 2. Upsert separated large text table asset_node_content
+        // 2. upsert 独立大文本表 asset_node_content，避免撑大节点主表
         AssetNodeContentEntity content = new AssetNodeContentEntity();
         content.setNodeId(nodeId);
         content.setTenantId(tenantId);
@@ -280,13 +280,13 @@ public class AssetIngestTxService {
         content.setUpdatedBy("compiler:" + result.providerUsed());
         assetNodeContentMapper.upsertContent(content);
 
-        // 3. Replace outgoing edges in batch (zero loop single-row inserts)
+        // 3. 批量替换该节点出边，不在循环里单条插入
         assetWikiLinkMapper.softDeleteOutgoingBySource(tenantId, nodeId, System.currentTimeMillis());
         for (List<AssetWikiLinkEntity> chunk : BatchUtils.partition(linksToInsert, BatchUtils.DEFAULT_BATCH_SIZE)) {
             assetWikiLinkMapper.batchInsertLinks(chunk);
         }
 
-        // 4. Resolve previous open lint issues on this node, then record new contradictions & ripple STALE to downstream dependents!
+        // 4. 关闭该节点作为主节点的旧问题单，记录新的冲突边，并把 STALE 传播给下游依赖
         assetLintIssueMapper.resolveOpenByPrimaryNode(tenantId, nodeId, "compiler");
 
         Long firstConflictPeerId = conflictedOrSupersededTargetIds.isEmpty()
@@ -305,7 +305,7 @@ public class AssetIngestTxService {
             lintIssues.add(issue);
         }
 
-        // Ripple STALE status to downstream materials/artifacts referencing superseded/conflicted specs in O(1) batch SQL!
+        // 用固定条数批量 SQL 把 STALE 状态传播给引用受影响规范的下游素材/产物
         if (!conflictedOrSupersededTargetIds.isEmpty()) {
             List<Long> targetList = new ArrayList<>(conflictedOrSupersededTargetIds);
             List<AssetWikiLinkEntity> relatedEdges = assetWikiLinkMapper.selectBidirectionalByNodeIds(tenantId, targetList, 500);
@@ -338,7 +338,7 @@ public class AssetIngestTxService {
             assetLintIssueMapper.batchInsertIssues(issueChunk);
         }
 
-        // 5. Mark outbox DONE & write audit log
+        // 5. 标记 Outbox 事件 DONE 并写入审计日志
         outboxEventMapper.markDone(outboxId);
         appendLog(tenantId, nodeId, 2, "compiler:" + result.providerUsed(),
                 "完成 Wiki 编译 [" + finalStatus.getNameCode() + "]，建立图谱边 " + linksToInsert.size()
@@ -350,7 +350,7 @@ public class AssetIngestTxService {
     @Transactional(rollbackFor = Exception.class)
     public void markOutboxFailureTx(OutboxEventEntity event, int maxRetries, String errorMsg) {
         int nextRetryCount = event.getRetryCount() + 1;
-        int nextStatus = nextRetryCount >= maxRetries ? 3 : 0; // 3 = FAILED, 0 = PENDING retry
+        int nextStatus = nextRetryCount >= maxRetries ? 3 : 0; // 3 = FAILED，0 = PENDING 等待重试
         LocalDateTime nextRetryAt = LocalDateTime.now().plusSeconds(5L * (1L << Math.min(nextRetryCount, 5)));
         String safeMsg = errorMsg != null && errorMsg.length() > 240 ? errorMsg.substring(0, 240) : (errorMsg != null ? errorMsg : "error");
         outboxEventMapper.markRetryOrFailed(event.getId(), nextStatus, nextRetryCount, nextRetryAt, safeMsg);
@@ -435,7 +435,7 @@ public class AssetIngestTxService {
         content.setUpdatedBy(principal.userId());
         assetNodeContentMapper.upsertContent(content);
 
-        // Batch-resolve derivedFromSlugs via uk_tenant_slug_del index IN query (zero full-catalog scan, zero N+1!)
+        // 通过租户 slug 索引 IN 批量解析 derivedFromSlugs，不做全目录扫描，也不出现 N+1
         List<AssetWikiLinkEntity> derivedEdges = new ArrayList<>();
         if (req.derivedFromSlugs() != null && !req.derivedFromSlugs().isEmpty()) {
             List<String> distinctSlugs = new ArrayList<>(new LinkedHashSet<>(req.derivedFromSlugs()));

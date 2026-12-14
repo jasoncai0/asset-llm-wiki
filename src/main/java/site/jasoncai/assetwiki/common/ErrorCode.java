@@ -1,5 +1,6 @@
 package site.jasoncai.assetwiki.common;
 
+/** 全局错误码定义：业务码前 3 位对应 HTTP 状态码语义，便于前端区分错误类型。 */
 public enum ErrorCode {
     BAD_REQUEST(40001, "Invalid request parameter"),
     UNAUTHORIZED(40101, "Unauthenticated request"),

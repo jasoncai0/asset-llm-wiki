@@ -6,6 +6,7 @@ import site.jasoncai.assetwiki.domain.AssetLintIssueEntity;
 
 import java.util.List;
 
+/** asset_lint_issue 治理问题单：支持按主节点关闭、结构性告警整批重算、keyset 分页与手工关闭。 */
 @Mapper
 public interface AssetLintIssueMapper {
 

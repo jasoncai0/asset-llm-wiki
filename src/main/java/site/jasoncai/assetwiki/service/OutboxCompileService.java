@@ -25,11 +25,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Outbox Compilation Orchestrator.
- * IMPORTANT: No @Transactional on methods here!
- * Step 1: Short Tx-Claim
- * Step 2: Non-transactional batch read of L0 catalog & L1 peer outlines + DeepSeek/Deterministic LLM call
- * Step 3: Short Tx-ApplyCompile (with optimistic lock & afterCommit cache eviction)
+ * Outbox 编译编排服务。
+ * 注意：本类方法不直接加 @Transactional，避免把 LLM 调用包进数据库事务：
+ * 第 1 步：短事务认领待编译事件；
+ * 第 2 步：事务外批量读取已有资产 L0 摘要与 L1 大纲，并调用 DeepSeek/确定性引擎编译；
+ * 第 3 步：短事务落库编译结果（乐观锁 + afterCommit 失效缓存）。
  */
 @Service
 public class OutboxCompileService {
@@ -126,7 +126,7 @@ public class OutboxCompileService {
             return;
         }
 
-        // Batch load existing catalog L0 + L1 outlines in 2 constant SQL queries (zero N+1!)
+        // 用固定 2 条 SQL 批量加载已有资产的 L0 摘要与 L1 大纲，避免 N+1
         List<AssetNodeEntity> catalogNodes = assetNodeMapper.selectTenantCatalogKeyset(tenantId, 0L, 200);
         List<Long> contentCandidateIds = new ArrayList<>();
         for (AssetNodeEntity n : catalogNodes) {
@@ -171,11 +171,11 @@ public class OutboxCompileService {
                 peerSummaries
         );
 
-        // Execute LLM compilation strictly OUTSIDE any DB transaction
+        // LLM 编译在数据库事务之外执行
         LlmProvider provider = llmProviderRouter.resolve(event.getPreferredProvider());
         WikiLlmModels.WikiCompileResult result = provider.compileAsset(compileCtx);
 
-        // Apply compilation result inside short optimistic-locked DB transaction
+        // 在带乐观锁的短事务内落库编译结果
         ingestTxService.applyCompiledResultTx(event.getId(), targetNode, result, catalogNodes);
     }
 }

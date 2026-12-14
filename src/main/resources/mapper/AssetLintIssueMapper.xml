@@ -9,6 +9,7 @@
         created_by, updated_by, created_at, updated_at
     </sql>
 
+    <!-- 问题单 issue_status：1=OPEN，2=RESOLVED；关闭按主节点或结构类型批量执行 -->
     <update id="resolveOpenByPrimaryNode">
         UPDATE asset_lint_issue
         SET issue_status = 2,

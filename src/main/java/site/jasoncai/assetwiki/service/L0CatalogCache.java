@@ -15,11 +15,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 
 /**
- * Cache-Aside L0 Directory Tree Cache with 3-fold protection (backend-standards.md Section 2):
- * 1. Anti-Avalanche: TTL randomized with +/- jitterSeconds on every write.
- * 2. Anti-Stampede: Caffeine atomic get(key, mappingFunction) per-key mutex.
- * 3. Anti-Penetration: Empty list cached as non-null List.of() sentinel.
- * Consistency: Strictly write DB first, then invalidate cache inside TransactionSynchronization.afterCommit.
+ * Cache-Aside 模式的 L0 目录树缓存，三项保护措施：
+ * 1. 防雪崩：每次写入按 +/- jitterSeconds 抖动 TTL
+ * 2. 防击穿：Caffeine 原子 get(key, mappingFunction) 对单 key 加锁
+ * 3. 防穿透：空结果缓存为非 null 的 List.of() 哨兵
+ * 一致性：先写数据库，再在 TransactionSynchronization.afterCommit 中失效缓存。
  */
 @Component
 public class L0CatalogCache {

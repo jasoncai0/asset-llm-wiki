@@ -6,9 +6,9 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Thread-scoped SQL execution counter powered by datasource-proxy.
- * Used both in integration tests (asserting O(1) constant SQL count for 1 vs N rows)
- * and in live API responses / Console telemetry.
+ * 基于 datasource-proxy 的线程级 SQL 计数器。
+ * 集成测试用它断言 1 行与 N 行数据执行相同条数的 SQL（O(1) 红线）；
+ * API 响应与控制台也用它展示本次请求的 SQL 数。
  */
 public final class SqlCountHolder {
 

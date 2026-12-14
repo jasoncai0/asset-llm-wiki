@@ -2,6 +2,7 @@ package site.jasoncai.assetwiki.domain;
 
 import java.time.LocalDateTime;
 
+/** 对应 asset_wiki_link：显式有向关系边，软删除由 deleted_at 标记，唯一键包含 link_type。 */
 public class AssetWikiLinkEntity {
     private Long id;
     private Long tenantId;

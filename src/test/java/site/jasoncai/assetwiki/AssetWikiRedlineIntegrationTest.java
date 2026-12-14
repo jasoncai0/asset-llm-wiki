@@ -43,13 +43,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Real MySQL Integration Tests verifying backend-standards.md redlines:
- * 1. O(1) Constant SQL Count: 1 asset node vs 50 asset nodes execute identical SQL query counts (Zero N+1).
- * 2. Compile-time Contradiction & Downstream STALE propagation via Outbox (LLM outside Tx).
- * 3. Server-side 3-Layer Permission Tree isolation & Tenant isolation.
- * 4. Write Idempotency & Optimistic Locking conflict protection.
- * 5. MCP JSON-RPC protocol & Compounding Artifact Writeback.
- * 6. DeepSeek SSRF host validation.
+ * 真实 MySQL 集成测试，验证后端规范红线：
+ * 1. O(1) SQL 条数：1 个资产节点与 50 个资产节点执行相同条数 SQL（零 N+1）
+ * 2. 编译期冲突检测与通过 Outbox 传播下游 STALE（LLM 调用在事务之外）
+ * 3. 服务端三层权限树与租户隔离
+ * 4. 写接口幂等与乐观锁冲突保护
+ * 5. MCP JSON-RPC 协议与产物复利回写
+ * 6. DeepSeek SSRF 主机校验
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -112,7 +112,7 @@ class AssetWikiRedlineIntegrationTest {
     void shouldMaintainConstantSqlCountBetween1NodeAnd50Nodes() {
         PrincipalContext.set(PrincipalContext.resolvePreset("lovart-owner"));
         try {
-            // Seed 1 compiled node
+            // 先写入 1 个已编译节点
             WikiDtos.IngestAssetResponse first = outboxCompileService.ingestAndOptionallyCompile(
                     new WikiDtos.IngestAssetRequest(
                             publicSpaceId, "asset-0", "Asset 0", AssetType.MATERIAL.getCode(),
@@ -120,7 +120,7 @@ class AssetWikiRedlineIntegrationTest {
                     )
             );
 
-            // Measure SQL count for 1 node (discover bypassCache + activate 1 node)
+            // 记录 1 个节点时的 SQL 条数（discover 绕过缓存 + activate 1 个节点）
             SqlCountHolder.reset();
             progressiveWikiService.discoverTree(0L, 100, true);
             int discoverSqlFor1 = SqlCountHolder.getCount();
@@ -135,7 +135,7 @@ class AssetWikiRedlineIntegrationTest {
             ));
             int querySqlFor1 = SqlCountHolder.getCount();
 
-            // Now seed 49 more compiled nodes (total 50 content nodes + cross-links)
+            // 再写入 49 个已编译节点，共 50 个内容节点并建立交叉关系边
             List<Long> all50Ids = new ArrayList<>();
             all50Ids.add(first.nodeId());
             for (int i = 1; i < 50; i++) {
@@ -155,7 +155,7 @@ class AssetWikiRedlineIntegrationTest {
                 all50Ids.add(r.nodeId());
             }
 
-            // Measure SQL count for 50 nodes
+            // 记录 50 个节点时的 SQL 条数
             SqlCountHolder.reset();
             WikiDtos.DiscoverTreeResponse discover50 = progressiveWikiService.discoverTree(0L, 100, true);
             int discoverSqlFor50 = SqlCountHolder.getCount();
@@ -170,10 +170,10 @@ class AssetWikiRedlineIntegrationTest {
             ));
             int querySqlFor50 = SqlCountHolder.getCount();
 
-            assertEquals(53, discover50.visibleNodeCount()); // 3 spaces + 50 assets
+            assertEquals(53, discover50.visibleNodeCount()); // 3 个空间 + 50 个资产
             assertEquals(50, activate50.activatedCount());
 
-            // REDLINE ASSERTION: SQL count MUST be O(1) constant (2 for discover, 4 for activate, 6 for progressiveQuery)
+            // 红线断言：SQL 条数必须为常量（discover 2 条、activate 4 条、progressiveQuery 6 条），与节点数无关
             assertEquals(2, discoverSqlFor1, "Discover SQL count for 1 node should be exact 2");
             assertEquals(discoverSqlFor1, discoverSqlFor50, "N+1 detected in discoverTree: SQL count grew with N!");
             assertEquals(4, activateSqlFor1, "Activate SQL count for 1 node should be exact 4");
@@ -181,8 +181,8 @@ class AssetWikiRedlineIntegrationTest {
             assertEquals(6, querySqlFor1, "ProgressiveQuery SQL count for 1 node should be exact 6");
             assertEquals(querySqlFor1, querySqlFor50, "N+1 detected in progressiveQuery: SQL count grew with N!");
 
-            // Also verify L0 Cache Hit executes 0 SQL statements
-            progressiveWikiService.discoverTree(0L, 100, false); // populate cache
+            // 同时验证 L0 缓存命中时执行 0 条 SQL
+            progressiveWikiService.discoverTree(0L, 100, false); // 预热缓存
             SqlCountHolder.reset();
             WikiDtos.DiscoverTreeResponse cachedResp = progressiveWikiService.discoverTree(0L, 100, false);
             assertTrue(cachedResp.cacheHit());
@@ -212,7 +212,7 @@ class AssetWikiRedlineIntegrationTest {
             );
             assertEquals("ACTIVE_VERIFIED", bottle.compileStatus());
 
-            // Ingest conflicting Brand Spec v2 (#00C896)
+            // 摄入与新主色 #00C896 冲突的品牌规范 v2
             WikiDtos.IngestAssetResponse v2 = outboxCompileService.ingestAndOptionallyCompile(
                     new WikiDtos.IngestAssetRequest(
                             coreSecretSpaceId, "brand-v2", "Brand Spec v2", AssetType.BRAND_SPEC.getCode(),
@@ -221,7 +221,7 @@ class AssetWikiRedlineIntegrationTest {
             );
             assertEquals("CONFLICT_DETECTED", v2.compileStatus());
 
-            // Downstream bottle-pack referencing brand-v1 must be rippled to STALE
+            // 引用 brand-v1 的下游 bottle-pack 必须被传播为 STALE
             AssetNodeEntity refreshedBottle = assetNodeMapper.selectById(100L, bottle.nodeId());
             assertEquals(CompileStatus.STALE.getCode(), refreshedBottle.getCompileStatus());
 
@@ -247,7 +247,7 @@ class AssetWikiRedlineIntegrationTest {
             secretNodeId = first.nodeId();
             assertFalse(first.deduplicatedByIdempotency());
 
-            // Duplicate idempotency key must not duplicate insert
+            // 相同幂等键重复提交不得重复插入
             WikiDtos.IngestAssetResponse dup = outboxCompileService.ingestAndOptionallyCompile(
                     new WikiDtos.IngestAssetRequest(
                             coreSecretSpaceId, "secret-doc", "Secret Formula", AssetType.PRODUCT.getCode(),
@@ -257,7 +257,7 @@ class AssetWikiRedlineIntegrationTest {
             assertTrue(dup.deduplicatedByIdempotency());
             assertEquals(first.nodeId(), dup.nodeId());
 
-            // Optimistic lock stale version update must return 0 rows
+            // 用过期版本更新必须返回 0 行，体现乐观锁生效
             int staleRows = assetNodeMapper.updateCompiledWithVersion(
                     100L, secretNodeId, 2, "tamper", "", 10, 10, 10, "tester", 1);
             assertEquals(0, staleRows, "Stale optimistic lock version must be rejected");
@@ -265,7 +265,7 @@ class AssetWikiRedlineIntegrationTest {
             PrincipalContext.clear();
         }
 
-        // Contractor role (only authorized on /pub-kit/) must NOT see secret-doc in L0 discover and must get 403 on L2 read
+        // 外包角色仅授权 /pub-kit/，在 L0 discover 中不应看到 secret-doc，L2 读取必须返回 403
         String discoverJson = mockMvc.perform(get("/api/v1/wiki/discover")
                         .header("X-Demo-Principal", "lovart-contractor"))
                 .andExpect(status().isOk())
@@ -276,7 +276,7 @@ class AssetWikiRedlineIntegrationTest {
                         .header("X-Demo-Principal", "lovart-contractor"))
                 .andExpect(status().isForbidden());
 
-        // Tenant 200 must see 0 nodes from Tenant 100
+        // 租户 200 不得看到租户 100 的任何节点
         String tenant200Json = mockMvc.perform(get("/api/v1/wiki/discover")
                         .header("X-Demo-Principal", "other-tenant"))
                 .andExpect(status().isOk())
@@ -287,7 +287,7 @@ class AssetWikiRedlineIntegrationTest {
 
     @Test
     void shouldSupportMcpToolsAndCompoundingArtifactWritebackAndSsrfDefense() throws Exception {
-        // Seed an accessible IP character in publicSpaceId
+        // 在可访问的 publicSpaceId 下写入一个 IP 角色资产
         mockMvc.perform(post("/api/v1/wiki/ingest")
                         .header("X-Demo-Principal", "lovart-owner")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -297,7 +297,7 @@ class AssetWikiRedlineIntegrationTest {
                         ))))
                 .andExpect(status().isOk());
 
-        // Call MCP JSON-RPC wiki_progressive_query with commitAsArtifact=true
+        // 通过 MCP JSON-RPC 调用 wiki_progressive_query 并设置 commitAsArtifact=true
         Map<String, Object> mcpCall = Map.of(
                 "jsonrpc", "2.0",
                 "id", 99,
@@ -328,7 +328,7 @@ class AssetWikiRedlineIntegrationTest {
         assertNotNull(queryData.path("committedArtifactSlug").asText());
         assertTrue(queryData.path("committedArtifactSlug").asText().startsWith("artifact-"));
 
-        // Verify SSRF protection blocks internal metadata & loopback endpoints
+        // 验证 SSRF 防护会拦截云元数据地址与回环地址
         BizException ssrfEx = assertThrows(BizException.class, () ->
                 deepSeekLlmProvider.updateRuntimeCredentials("https://169.254.169.254/v1", "sk-test", "deepseek-chat"));
         assertEquals(ErrorCode.BAD_REQUEST, ssrfEx.getErrorCode());

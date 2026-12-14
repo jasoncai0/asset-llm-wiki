@@ -6,6 +6,7 @@ import site.jasoncai.assetwiki.domain.AssetNodeEntity;
 
 import java.util.List;
 
+/** asset_node 读写：所有查询显式带 tenant_id，使用 keyset 分页、批量 IN 与乐观锁版本更新。 */
 @Mapper
 public interface AssetNodeMapper {
 

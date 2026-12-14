@@ -1,5 +1,6 @@
 package site.jasoncai.assetwiki.domain;
 
+/** 编译状态枚举：PENDING_COMPILE(待编译)、ACTIVE_VERIFIED(已编译验证)、STALE(上游变更待重编)、CONFLICT_DETECTED(检测到冲突)。 */
 public enum CompileStatus {
     PENDING_COMPILE(1, "PENDING_COMPILE", "待编译"),
     ACTIVE_VERIFIED(2, "ACTIVE_VERIFIED", "已编译验证"),

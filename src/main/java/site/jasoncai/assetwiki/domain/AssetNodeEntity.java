@@ -2,6 +2,7 @@ package site.jasoncai.assetwiki.domain;
 
 import java.time.LocalDateTime;
 
+/** 对应 asset_node：资产树主表，materialized_path 表示物化路径（如 /1/2/），slug 在租户内唯一。 */
 public class AssetNodeEntity {
     private Long id;
     private Long tenantId;

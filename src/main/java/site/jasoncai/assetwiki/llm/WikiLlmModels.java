@@ -2,6 +2,7 @@ package site.jasoncai.assetwiki.llm;
 
 import java.util.List;
 
+/** LLM 输入/输出模型：编译上下文、编译结果（含关系边草稿）与渐进问答上下文切片。 */
 public final class WikiLlmModels {
 
     private WikiLlmModels() {

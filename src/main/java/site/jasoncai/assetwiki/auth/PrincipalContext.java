@@ -6,6 +6,10 @@ import site.jasoncai.assetwiki.common.ErrorCode;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * 演示身份与租户上下文：ThreadLocal 保存当前请求的 AuthPrincipal。
+ * 三个预置身份分别覆盖租户 100 全空间管理员、租户 100 受限外包、租户 200 租户隔离验证。
+ */
 public final class PrincipalContext {
 
     public record AuthPrincipal(
@@ -47,10 +51,12 @@ public final class PrincipalContext {
     }
 
     public static AuthPrincipal resolvePreset(String key) {
+        // 未携带身份头时默认使用租户 100 的品牌主理人，便于控制台开箱演示
         if (key == null || key.isBlank()) {
             return PRESET_PRINCIPALS.get("lovart-owner");
         }
         AuthPrincipal found = PRESET_PRINCIPALS.get(key.trim());
+        // 未知身份直接返回 401，不做隐式降级，避免越权
         if (found == null) {
             throw new BizException(ErrorCode.UNAUTHORIZED, "Unknown authentication principal token");
         }
