@@ -58,4 +58,20 @@ public interface AssetNodeMapper {
                           @Param("ids") List<Long> ids,
                           @Param("compileStatus") int compileStatus,
                           @Param("updatedBy") String updatedBy);
+
+    int updateStatusWithVersion(@Param("tenantId") long tenantId,
+                                @Param("id") long id,
+                                @Param("compileStatus") int compileStatus,
+                                @Param("updatedBy") String updatedBy,
+                                @Param("expectedVersion") int expectedVersion);
+
+    int softDeleteNodeWithVersion(@Param("tenantId") long tenantId,
+                                  @Param("id") long id,
+                                  @Param("deletedAt") long deletedAt,
+                                  @Param("updatedBy") String updatedBy,
+                                  @Param("expectedVersion") int expectedVersion);
+
+    int batchRestoreStaleToVerified(@Param("tenantId") long tenantId,
+                                    @Param("ids") List<Long> ids,
+                                    @Param("updatedBy") String updatedBy);
 }

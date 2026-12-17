@@ -7,7 +7,13 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import site.jasoncai.assetwiki.common.SqlCountHolder;
+import site.jasoncai.assetwiki.dto.AgentConsistencyDtos;
+import site.jasoncai.assetwiki.dto.BrandDtos;
 import site.jasoncai.assetwiki.dto.WikiDtos;
+import site.jasoncai.assetwiki.service.AgentConsistencyDemoService;
+import site.jasoncai.assetwiki.service.AssetIdentifyService;
+import site.jasoncai.assetwiki.service.AssetSearchService;
+import site.jasoncai.assetwiki.service.AssetConflictService;
 import site.jasoncai.assetwiki.service.OutboxCompileService;
 import site.jasoncai.assetwiki.service.ProgressiveWikiService;
 import site.jasoncai.assetwiki.service.WikiLintService;
@@ -19,7 +25,7 @@ import java.util.Map;
 
 /**
  * MCP（Model Context Protocol）JSON-RPC 2.0 端点（/mcp）。
- * 把 AssetWiki OS 的查询、摄入和治理能力暴露为标准 MCP 工具，并复用三层权限校验。
+ * 把 AssetWiki OS 的查询、摄入、解冲突和治理能力暴露为标准 MCP 工具，并复用三层权限校验。
  */
 @RestController
 @RequestMapping("/mcp")
@@ -29,15 +35,27 @@ public class McpJsonRpcController {
     private final ProgressiveWikiService progressiveWikiService;
     private final OutboxCompileService outboxCompileService;
     private final WikiLintService wikiLintService;
+    private final AssetConflictService assetConflictService;
+    private final AgentConsistencyDemoService agentConsistencyDemoService;
+    private final AssetIdentifyService assetIdentifyService;
+    private final AssetSearchService assetSearchService;
 
     public McpJsonRpcController(ObjectMapper objectMapper,
                                 ProgressiveWikiService progressiveWikiService,
                                 OutboxCompileService outboxCompileService,
-                                WikiLintService wikiLintService) {
+                                WikiLintService wikiLintService,
+                                AssetConflictService assetConflictService,
+                                AgentConsistencyDemoService agentConsistencyDemoService,
+                                AssetIdentifyService assetIdentifyService,
+                                AssetSearchService assetSearchService) {
         this.objectMapper = objectMapper;
         this.progressiveWikiService = progressiveWikiService;
         this.outboxCompileService = outboxCompileService;
         this.wikiLintService = wikiLintService;
+        this.assetConflictService = assetConflictService;
+        this.agentConsistencyDemoService = agentConsistencyDemoService;
+        this.assetIdentifyService = assetIdentifyService;
+        this.assetSearchService = assetSearchService;
     }
 
     @PostMapping
@@ -122,6 +140,57 @@ public class McpJsonRpcController {
                     )
             );
             case "wiki_run_lint" -> wikiLintService.runFullLintScan();
+            case "wiki_resolve_conflict" -> assetConflictService.resolveConflict(
+                    args.path("nodeId").asLong(),
+                    new WikiDtos.ResolveConflictRequest(
+                            args.path("strategy").asText("SUPERSEDE_PEER"),
+                            args.has("peerNodeId") ? args.path("peerNodeId").asLong() : null,
+                            args.has("expectedVersion") ? args.path("expectedVersion").asInt() : null,
+                            args.path("healDownstreamStale").asBoolean(true),
+                            args.path("resolutionNote").asText(""),
+                            args.path("updatedRawText").asText("")
+                    )
+            );
+            case "wiki_agent_consistency_run" -> {
+                List<String> channels = new ArrayList<>();
+                if (args.has("channels") && args.path("channels").isArray()) {
+                    for (JsonNode c : args.path("channels")) {
+                        if (c.isTextual() && !c.asText().isBlank()) {
+                            channels.add(c.asText().trim());
+                        }
+                    }
+                }
+                yield agentConsistencyDemoService.runConsistencyDemo(
+                        new AgentConsistencyDtos.ConsistencyDemoRequest(
+                                args.path("campaignTheme").asText("2026夏季星河气泡水全渠道联名宣发"),
+                                channels.isEmpty() ? null : channels,
+                                args.path("strictConflictGate").asBoolean(true),
+                                args.path("simulateDriftAndAutoRepair").asBoolean(true),
+                                args.path("includeUnconstrainedBaseline").asBoolean(true),
+                                args.path("commitPassedArtifacts").asBoolean(false),
+                                args.path("preferredProvider").asText("")
+                        )
+                );
+            }
+            case "wiki_identify_asset" -> assetIdentifyService.identify(
+                    site.jasoncai.assetwiki.auth.PrincipalContext.required(),
+                    new BrandDtos.IdentifyRequest(
+                            args.path("query").asText(),
+                            args.path("hintAssetType").asText(""),
+                            args.path("scope").asText(""),
+                            args.has("topK") ? args.path("topK").asInt() : null
+                    )
+            );
+            case "wiki_search_assets" -> assetSearchService.search(
+                    site.jasoncai.assetwiki.auth.PrincipalContext.required(),
+                    new BrandDtos.SearchAssetsRequest(
+                            args.path("query").asText(),
+                            args.path("scope").asText(),
+                            args.has("tokenBudget") ? args.path("tokenBudget").asInt() : null,
+                            args.has("limit") ? args.path("limit").asInt() : null,
+                            args.has("includeL1") ? args.path("includeL1").asBoolean() : null
+                    )
+            );
             default -> throw new IllegalArgumentException("Unknown MCP tool: " + toolName);
         };
 
@@ -201,6 +270,66 @@ public class McpJsonRpcController {
                         "name", "wiki_run_lint",
                         "description", "Run Wiki knowledge hygiene scan to detect fact contradictions, stale downstream assets, orphan nodes, and broken links.",
                         "inputSchema", Map.of("type", "object", "properties", Map.of())
+                ),
+                Map.of(
+                        "name", "wiki_resolve_conflict",
+                        "description", "Resolve an asset conflict using SUPERSEDE_PEER, KEEP_PEER_ARCHIVE_CURRENT, COEXIST_EXEMPT, or EDIT_RAW_AND_RECOMPILE.",
+                        "inputSchema", Map.of(
+                                "type", "object",
+                                "required", List.of("nodeId", "strategy"),
+                                "properties", Map.of(
+                                        "nodeId", Map.of("type", "integer"),
+                                        "strategy", Map.of("type", "string"),
+                                        "peerNodeId", Map.of("type", "integer"),
+                                        "healDownstreamStale", Map.of("type", "boolean", "default", true),
+                                        "resolutionNote", Map.of("type", "string"),
+                                        "updatedRawText", Map.of("type", "string")
+                                )
+                        )
+                ),
+                Map.of(
+                        "name", "wiki_agent_consistency_run",
+                        "description", "Run multi-channel Agent generation with AssetWiki progressive contract extraction, pre-generation conflict gate, deterministic rule assertions, and drift auto-repair.",
+                        "inputSchema", Map.of(
+                                "type", "object",
+                                "required", List.of("campaignTheme"),
+                                "properties", Map.of(
+                                        "campaignTheme", Map.of("type", "string"),
+                                        "channels", Map.of("type", "array", "items", Map.of("type", "string")),
+                                        "strictConflictGate", Map.of("type", "boolean", "default", true),
+                                        "simulateDriftAndAutoRepair", Map.of("type", "boolean", "default", true),
+                                        "commitPassedArtifacts", Map.of("type", "boolean", "default", false)
+                                )
+                        )
+                ),
+                Map.of(
+                        "name", "wiki_identify_asset",
+                        "description", "Resolve a brand mention into a unique brand anchor (LOCKED), return candidate brands (AMBIGUOUS), or report UNRESOLVED. Returns a short brand card and a scope URI; it does not list brand assets.",
+                        "inputSchema", Map.of(
+                                "type", "object",
+                                "required", List.of("query"),
+                                "properties", Map.of(
+                                        "query", Map.of("type", "string"),
+                                        "hintAssetType", Map.of("type", "string"),
+                                        "scope", Map.of("type", "string"),
+                                        "topK", Map.of("type", "integer", "default", 3)
+                                )
+                        )
+                ),
+                Map.of(
+                        "name", "wiki_search_assets",
+                        "description", "Search assets inside a mandatory scope (asset://tenant | asset://brand/{nodeId} | asset://node/{nodeId}) and return L0/L1 text packed within tokenBudget.",
+                        "inputSchema", Map.of(
+                                "type", "object",
+                                "required", List.of("query", "scope"),
+                                "properties", Map.of(
+                                        "query", Map.of("type", "string"),
+                                        "scope", Map.of("type", "string"),
+                                        "tokenBudget", Map.of("type", "integer", "default", 800),
+                                        "limit", Map.of("type", "integer", "default", 5),
+                                        "includeL1", Map.of("type", "boolean", "default", true)
+                                )
+                        )
                 )
         );
     }

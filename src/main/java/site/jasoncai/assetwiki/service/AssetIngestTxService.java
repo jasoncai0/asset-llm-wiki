@@ -171,7 +171,63 @@ public class AssetIngestTxService {
             throw new BizException(ErrorCode.CONFLICT_VERSION);
         }
 
-        // 5. 写入 Outbox 事件，交给异步编译流程
+        // 5. 若插入时显式声明了初始关系边（initialLinks），单次批量查目标节点并批量落边（user:* 边跨重编保留）
+        int manualEdgeCount = 0;
+        if (req.initialLinks() != null && !req.initialLinks().isEmpty()) {
+            Set<Long> targetIdSet = new LinkedHashSet<>();
+            for (WikiDtos.InitialLinkDraft draft : req.initialLinks()) {
+                if (draft == null || draft.targetNodeId() == null) {
+                    continue;
+                }
+                if (draft.targetNodeId().equals(targetNode.getId())) {
+                    throw new BizException(ErrorCode.BAD_REQUEST, "不能给节点创建指向自身的关系边");
+                }
+                targetIdSet.add(draft.targetNodeId());
+            }
+            if (!targetIdSet.isEmpty()) {
+                List<AssetNodeEntity> targets = assetNodeMapper.selectByIds(tenantId, new ArrayList<>(targetIdSet));
+                Map<Long, AssetNodeEntity> targetMap = new HashMap<>(targets.size() * 2);
+                for (AssetNodeEntity t : targets) {
+                    targetMap.put(t.getId(), t);
+                }
+                List<AssetWikiLinkEntity> manualLinks = new ArrayList<>();
+                for (WikiDtos.InitialLinkDraft draft : req.initialLinks()) {
+                    if (draft == null || draft.targetNodeId() == null) {
+                        continue;
+                    }
+                    AssetNodeEntity peer = targetMap.get(draft.targetNodeId());
+                    if (peer == null) {
+                        throw new BizException(ErrorCode.NOT_FOUND, "初始连接的目标节点不存在: #" + draft.targetNodeId());
+                    }
+                    if (peer.getAssetType() != null && peer.getAssetType() == AssetType.SPACE.getCode()) {
+                        throw new BizException(ErrorCode.BAD_REQUEST, "目录节点不能建立关系边: " + peer.getTitle());
+                    }
+                    grantSnapshot.requireAccess(peer, PermBit.DISCOVER_L0_L1);
+                    LinkType lt = LinkType.fromNameCode(draft.linkType());
+                    if (lt == null) {
+                        throw new BizException(ErrorCode.BAD_REQUEST, "非法关系类型: " + draft.linkType());
+                    }
+                    String note = (draft.relationNote() == null || draft.relationNote().isBlank())
+                            ? "插入时显式连接 · " + lt.getLabel()
+                            : draft.relationNote().trim();
+
+                    AssetWikiLinkEntity link = new AssetWikiLinkEntity();
+                    link.setTenantId(tenantId);
+                    link.setSourceNodeId(targetNode.getId());
+                    link.setTargetNodeId(peer.getId());
+                    link.setLinkType(lt.getCode());
+                    link.setRelationNote(note);
+                    link.setCreatedBy("user:" + principal.userId());
+                    manualLinks.add(link);
+                }
+                if (!manualLinks.isEmpty()) {
+                    assetWikiLinkMapper.batchInsertLinks(manualLinks);
+                    manualEdgeCount = manualLinks.size();
+                }
+            }
+        }
+
+        // 6. 写入 Outbox 事件，交给异步编译流程
         OutboxEventEntity outbox = new OutboxEventEntity();
         outbox.setTenantId(tenantId);
         outbox.setEventType("COMPILE_ASSET");
@@ -180,18 +236,95 @@ public class AssetIngestTxService {
         outbox.setPreferredProvider(req.preferredProvider() != null ? req.preferredProvider().trim() : "");
         outboxEventMapper.insertEvent(outbox);
 
-        // 6. 追加按时间演进的审计日志
+        // 7. 追加按时间演进的审计日志
+        String modeLabel = isNewNode ? "新建节点并入库" : "既有节点追加原文";
         appendLog(tenantId, targetNode.getId(), 1, "user:" + principal.userId(),
-                "入库原始资产《" + req.title() + "》(source=" + req.sourceName() + ")，已投递 Outbox 编译队列");
+                modeLabel + "《" + req.title() + "》(path=" + targetNode.getMaterializedPath()
+                        + ", 预设连边=" + manualEdgeCount + " 条)，已投递 Outbox 编译队列");
 
-        // 7. 缓存旁路：事务提交后再删除 L0 缓存，避免脏读
+        // 8. 缓存旁路：事务提交后再删除 L0 缓存，避免脏读
         l0CatalogCache.invalidateTenantAfterCommit(tenantId);
+
+        WikiDtos.NodeInsertionTrace prelimTrace = new WikiDtos.NodeInsertionTrace(
+                isNewNode ? "CREATED_NEW_NODE" : "APPENDED_RAW_VERSION",
+                targetNode.getId(),
+                targetNode.getSlug(),
+                targetNode.getTitle(),
+                AssetType.fromCode(targetNode.getAssetType()).getNameCode(),
+                expectedVer + 1,
+                targetNode.getParentId(),
+                "",
+                "",
+                targetNode.getMaterializedPath(),
+                targetNode.getDepth(),
+                rawEntity.getId(),
+                rawEntity.getSourceName(),
+                List.of(),
+                List.of(),
+                List.of()
+        );
 
         return new WikiDtos.IngestAssetResponse(
                 targetNode.getId(),
                 rawEntity.getId(),
                 outbox.getId(),
                 targetNode.getSlug(),
+                CompileStatus.PENDING_COMPILE.getNameCode(),
+                false,
+                prelimTrace
+        );
+    }
+
+    /**
+     * 手动重编入口：复用该节点最新的不可变 raw source，只把节点重新置为待编译并投递 Outbox。
+     * 不新增 raw 版本，也不改 title / assetType / 父目录；真正编译仍由 OutboxCompileService 在事务外执行。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public WikiDtos.RecompileNodeResponse enqueueRecompileTx(long nodeId) {
+        PrincipalContext.AuthPrincipal principal = PrincipalContext.required();
+        long tenantId = principal.tenantId();
+
+        PermissionTreeGuard.GrantSnapshot grantSnapshot = permissionTreeGuard.loadSnapshot(principal);
+        AssetNodeEntity node = assetNodeMapper.selectById(tenantId, nodeId);
+        grantSnapshot.requireAccess(node, PermBit.WRITE_INGEST);
+
+        if (node.getAssetType() != null && node.getAssetType() == AssetType.SPACE.getCode()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "目录节点没有可编译内容，不能重编");
+        }
+        if (node.getLatestRawId() == null || node.getLatestRawId() <= 0) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "节点没有可重编的原始资料");
+        }
+
+        AssetRawSourceEntity raw = assetRawSourceMapper.selectById(tenantId, node.getLatestRawId());
+        if (raw == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "该节点最新原始资料不存在，无法重编");
+        }
+
+        int expectedVersion = node.getVersion() != null ? node.getVersion() : 0;
+        int updated = assetNodeMapper.markPendingCompileWithVersion(
+                tenantId, nodeId, raw.getId(), principal.userId(), expectedVersion);
+        if (updated == 0) {
+            throw new BizException(ErrorCode.CONFLICT_VERSION);
+        }
+
+        OutboxEventEntity outbox = new OutboxEventEntity();
+        outbox.setTenantId(tenantId);
+        outbox.setEventType("COMPILE_ASSET");
+        outbox.setAggregateId(nodeId);
+        outbox.setPayloadRefId(raw.getId());
+        outbox.setPreferredProvider("");
+        outboxEventMapper.insertEvent(outbox);
+
+        appendLog(tenantId, nodeId, 2, "user:" + principal.userId(),
+                "手动触发重新编译《" + node.getTitle() + "》(slug=" + node.getSlug()
+                        + ")，复用 rawSourceId=" + raw.getId());
+        l0CatalogCache.invalidateTenantAfterCommit(tenantId);
+
+        return new WikiDtos.RecompileNodeResponse(
+                nodeId,
+                raw.getId(),
+                outbox.getId(),
+                node.getSlug(),
                 CompileStatus.PENDING_COMPILE.getNameCode(),
                 false
         );
@@ -280,8 +413,8 @@ public class AssetIngestTxService {
         content.setUpdatedBy("compiler:" + result.providerUsed());
         assetNodeContentMapper.upsertContent(content);
 
-        // 3. 批量替换该节点出边，不在循环里单条插入
-        assetWikiLinkMapper.softDeleteOutgoingBySource(tenantId, nodeId, System.currentTimeMillis());
+        // 3. 只替换编译器创建的出边；Index 手动添加的关系边保留，避免重编覆盖人工维护的图
+        assetWikiLinkMapper.softDeleteCompilerOutgoingBySource(tenantId, nodeId, System.currentTimeMillis());
         for (List<AssetWikiLinkEntity> chunk : BatchUtils.partition(linksToInsert, BatchUtils.DEFAULT_BATCH_SIZE)) {
             assetWikiLinkMapper.batchInsertLinks(chunk);
         }

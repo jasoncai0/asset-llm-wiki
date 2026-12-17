@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="site.jasoncai.assetwiki.mapper.AssetBrandMapper">
+
+    <sql id="BrandColumns">
+        node_id, tenant_id, canonical_name, parent_brand_node_id, normalized_name,
+        source, status, version, deleted_at, created_by, updated_by, created_at, updated_at
+    </sql>
+
+    <insert id="insertBrand">
+        INSERT INTO asset_brand (
+            node_id, tenant_id, canonical_name, parent_brand_node_id, normalized_name,
+            source, status, version, deleted_at, created_by, updated_by
+        ) VALUES (
+            #{nodeId}, #{tenantId}, #{canonicalName}, #{parentBrandNodeId}, #{normalizedName},
+            #{source}, #{status}, 1, 0, #{createdBy}, #{updatedBy}
+        )
+    </insert>
+
+    <select id="selectByNode" resultType="site.jasoncai.assetwiki.domain.AssetBrandEntity">
+        SELECT <include refid="BrandColumns"/>
+        FROM asset_brand
+        WHERE tenant_id = #{tenantId} AND node_id = #{nodeId} AND deleted_at = 0
+    </select>
+
+    <select id="selectByNodeIds" resultType="site.jasoncai.assetwiki.domain.AssetBrandEntity">
+        SELECT <include refid="BrandColumns"/>
+        FROM asset_brand
+        WHERE tenant_id = #{tenantId}
+          AND deleted_at = 0
+          AND node_id IN
+          <foreach collection="nodeIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <select id="selectByTenant" resultType="site.jasoncai.assetwiki.domain.AssetBrandEntity">
+        SELECT <include refid="BrandColumns"/>
+        FROM asset_brand
+        WHERE tenant_id = #{tenantId} AND deleted_at = 0
+        ORDER BY node_id ASC
+        LIMIT 1000
+    </select>
+
+    <insert id="upsertProfile">
+        INSERT INTO asset_brand_profile (
+            node_id, tenant_id, card_text, card_token_estimate, source_hash,
+            embedding_model, embedding_dim, embedded_hash, profile_version,
+            created_by, updated_by, version, deleted_at
+        ) VALUES (
+            #{nodeId}, #{tenantId}, #{cardText}, #{cardTokenEstimate}, #{sourceHash},
+            #{embeddingModel}, #{embeddingDim}, #{embeddedHash}, #{profileVersion},
+            #{createdBy}, #{updatedBy}, 1, 0
+        )
+        ON DUPLICATE KEY UPDATE
+            card_text = VALUES(card_text),
+            card_token_estimate = VALUES(card_token_estimate),
+            source_hash = VALUES(source_hash),
+            embedding_model = VALUES(embedding_model),
+            embedding_dim = VALUES(embedding_dim),
+            embedded_hash = VALUES(embedded_hash),
+            profile_version = profile_version + 1,
+            updated_by = VALUES(updated_by),
+            version = version + 1
+    </insert>
+
+    <select id="selectProfile" resultType="site.jasoncai.assetwiki.domain.AssetBrandProfileEntity">
+        SELECT node_id, tenant_id, card_text, card_token_estimate, source_hash,
+               embedding_model, embedding_dim, embedded_hash, profile_version,
+               created_by, updated_by, version, deleted_at, created_at, updated_at
+        FROM asset_brand_profile
+        WHERE tenant_id = #{tenantId} AND node_id = #{nodeId} AND deleted_at = 0
+    </select>
+
+    <select id="selectProfilesByNodeIds" resultType="site.jasoncai.assetwiki.domain.AssetBrandProfileEntity">
+        SELECT node_id, tenant_id, card_text, card_token_estimate, source_hash,
+               embedding_model, embedding_dim, embedded_hash, profile_version,
+               created_by, updated_by, version, deleted_at, created_at, updated_at
+        FROM asset_brand_profile
+        WHERE tenant_id = #{tenantId}
+          AND deleted_at = 0
+          AND node_id IN
+          <foreach collection="nodeIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <update id="softDeleteBrand">
+        UPDATE asset_brand
+        SET deleted_at = 1, status = 2, updated_by = 'system'
+        WHERE tenant_id = #{tenantId} AND node_id = #{nodeId} AND deleted_at = 0
+    </update>
+
+    <update id="softDeleteProfile">
+        UPDATE asset_brand_profile
+        SET deleted_at = 1, updated_by = 'system'
+        WHERE tenant_id = #{tenantId} AND node_id = #{nodeId} AND deleted_at = 0
+    </update>
+</mapper>

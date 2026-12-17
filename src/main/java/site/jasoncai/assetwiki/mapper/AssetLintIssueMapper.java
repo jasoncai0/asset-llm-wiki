@@ -26,4 +26,8 @@ public interface AssetLintIssueMapper {
     int resolveIssueById(@Param("tenantId") long tenantId,
                          @Param("id") long id,
                          @Param("updatedBy") String updatedBy);
+
+    int batchResolveByIds(@Param("tenantId") long tenantId,
+                          @Param("ids") List<Long> ids,
+                          @Param("updatedBy") String updatedBy);
 }

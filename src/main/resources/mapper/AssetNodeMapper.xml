@@ -133,4 +133,40 @@
           </foreach>
     </update>
 
+    <update id="updateStatusWithVersion">
+        UPDATE asset_node
+        SET compile_status = #{compileStatus},
+            updated_by = #{updatedBy},
+            version = version + 1
+        WHERE tenant_id = #{tenantId}
+          AND id = #{id}
+          AND deleted_at = 0
+          AND version = #{expectedVersion}
+    </update>
+
+    <update id="softDeleteNodeWithVersion">
+        UPDATE asset_node
+        SET deleted_at = #{deletedAt},
+            updated_by = #{updatedBy},
+            version = version + 1
+        WHERE tenant_id = #{tenantId}
+          AND id = #{id}
+          AND deleted_at = 0
+          AND version = #{expectedVersion}
+    </update>
+
+    <update id="batchRestoreStaleToVerified">
+        UPDATE asset_node
+        SET compile_status = 2,
+            updated_by = #{updatedBy},
+            version = version + 1
+        WHERE tenant_id = #{tenantId}
+          AND deleted_at = 0
+          AND compile_status = 3
+          AND id IN
+          <foreach collection="ids" item="id" open="(" separator="," close=")">
+              #{id}
+          </foreach>
+    </update>
+
 </mapper>

@@ -11,11 +11,19 @@ import org.springframework.web.bind.annotation.RestController;
 import site.jasoncai.assetwiki.auth.PrincipalContext;
 import site.jasoncai.assetwiki.common.ApiResponse;
 import site.jasoncai.assetwiki.common.SqlCountHolder;
+import site.jasoncai.assetwiki.dto.AgentConsistencyDtos;
+import site.jasoncai.assetwiki.dto.BrandDtos;
 import site.jasoncai.assetwiki.dto.WikiDtos;
 import site.jasoncai.assetwiki.llm.LlmProviderRouter;
+import site.jasoncai.assetwiki.service.AgentConsistencyDemoService;
+import site.jasoncai.assetwiki.service.AssetConflictService;
+import site.jasoncai.assetwiki.service.AssetIdentifyService;
 import site.jasoncai.assetwiki.service.AssetIngestTxService;
+import site.jasoncai.assetwiki.service.AssetSearchService;
+import site.jasoncai.assetwiki.service.BrandAnchorService;
 import site.jasoncai.assetwiki.service.OutboxCompileService;
 import site.jasoncai.assetwiki.service.ProgressiveWikiService;
+import site.jasoncai.assetwiki.service.WikiLinkService;
 import site.jasoncai.assetwiki.service.WikiLintService;
 
 import java.util.List;
@@ -23,7 +31,7 @@ import java.util.Map;
 
 /**
  * 资产 Wiki REST API：覆盖渐进式上下文读取（L0/L1/L2）、原始资料摄入、产物回写、
- * 关系与陈旧 Lint 治理以及 SQL 观测；权限与事务边界都下沉到 service 层。
+ * 关系与陈旧 Lint 治理、资产冲突消解以及 SQL 观测；权限与事务边界都下沉到 service 层。
  */
 @RestController
 @RequestMapping("/api/v1/wiki")
@@ -34,17 +42,65 @@ public class AssetWikiController {
     private final AssetIngestTxService assetIngestTxService;
     private final WikiLintService wikiLintService;
     private final LlmProviderRouter llmProviderRouter;
+    private final WikiLinkService wikiLinkService;
+    private final AssetConflictService assetConflictService;
+    private final AgentConsistencyDemoService agentConsistencyDemoService;
+    private final BrandAnchorService brandAnchorService;
+    private final AssetIdentifyService assetIdentifyService;
+    private final AssetSearchService assetSearchService;
 
     public AssetWikiController(ProgressiveWikiService progressiveWikiService,
                                OutboxCompileService outboxCompileService,
                                AssetIngestTxService assetIngestTxService,
                                WikiLintService wikiLintService,
-                               LlmProviderRouter llmProviderRouter) {
+                               LlmProviderRouter llmProviderRouter,
+                               WikiLinkService wikiLinkService,
+                               AssetConflictService assetConflictService,
+                               AgentConsistencyDemoService agentConsistencyDemoService,
+                               BrandAnchorService brandAnchorService,
+                               AssetIdentifyService assetIdentifyService,
+                               AssetSearchService assetSearchService) {
         this.progressiveWikiService = progressiveWikiService;
         this.outboxCompileService = outboxCompileService;
         this.assetIngestTxService = assetIngestTxService;
         this.wikiLintService = wikiLintService;
         this.llmProviderRouter = llmProviderRouter;
+        this.wikiLinkService = wikiLinkService;
+        this.assetConflictService = assetConflictService;
+        this.agentConsistencyDemoService = agentConsistencyDemoService;
+        this.brandAnchorService = brandAnchorService;
+        this.assetIdentifyService = assetIdentifyService;
+        this.assetSearchService = assetSearchService;
+    }
+
+    @GetMapping("/brands")
+    public ApiResponse<List<BrandDtos.BrandView>> listBrands() {
+        return ApiResponse.ok(brandAnchorService.list(PrincipalContext.required()));
+    }
+
+    @PostMapping("/brands")
+    public ApiResponse<BrandDtos.BrandView> registerBrand(
+            @Valid @RequestBody BrandDtos.RegisterBrandRequest req) {
+        return ApiResponse.ok(brandAnchorService.register(PrincipalContext.required(), req));
+    }
+
+    @PostMapping("/brands/{nodeId}/aliases")
+    public ApiResponse<BrandDtos.BrandView> addBrandAlias(
+            @PathVariable("nodeId") long nodeId,
+            @Valid @RequestBody BrandDtos.AddAliasRequest req) {
+        return ApiResponse.ok(brandAnchorService.addAlias(PrincipalContext.required(), nodeId, req));
+    }
+
+    @PostMapping("/brands/identify")
+    public ApiResponse<BrandDtos.IdentifyResponse> identifyBrand(
+            @Valid @RequestBody BrandDtos.IdentifyRequest req) {
+        return ApiResponse.ok(assetIdentifyService.identify(PrincipalContext.required(), req));
+    }
+
+    @PostMapping("/assets/search")
+    public ApiResponse<BrandDtos.SearchResponse> searchAssets(
+            @Valid @RequestBody BrandDtos.SearchAssetsRequest req) {
+        return ApiResponse.ok(assetSearchService.search(PrincipalContext.required(), req));
     }
 
     @GetMapping("/principals")
@@ -97,6 +153,21 @@ public class AssetWikiController {
         return ApiResponse.ok(outboxCompileService.ingestAndOptionallyCompile(req));
     }
 
+    // 手动重编该节点最新 raw；不新增 raw 版本，默认同步消费当前 pending 批次
+    @PostMapping("/nodes/{id}/recompile")
+    public ApiResponse<WikiDtos.RecompileNodeResponse> recompileNode(
+            @PathVariable("id") long id,
+            @RequestParam(defaultValue = "true") boolean compileImmediately) {
+        return ApiResponse.ok(outboxCompileService.recompileNode(id, compileImmediately));
+    }
+
+    // 手动添加关系边；写权限校验落在 source，target 至少需要可发现权限
+    @PostMapping("/links")
+    public ApiResponse<WikiDtos.CreateLinkResponse> createLink(
+            @Valid @RequestBody WikiDtos.CreateLinkRequest req) {
+        return ApiResponse.ok(wikiLinkService.createLink(req));
+    }
+
     // 手动消费一批待编译 outbox 事件，生产环境由调度任务触发
     @PostMapping("/outbox/drain")
     public ApiResponse<Map<String, Object>> drainOutbox(
@@ -134,6 +205,27 @@ public class AssetWikiController {
     public ApiResponse<Map<String, Object>> resolveLintIssue(@PathVariable("id") long id) {
         wikiLintService.resolveIssue(id);
         return ApiResponse.ok(Map.of("resolvedId", id));
+    }
+
+    // 读取指定节点的冲突对比上下文（对端冲突规范、CONTRADICTS 边、受波及下游陈旧资产）
+    @GetMapping("/nodes/{id}/conflict-context")
+    public ApiResponse<WikiDtos.ConflictContextResponse> getConflictContext(@PathVariable("id") long id) {
+        return ApiResponse.ok(assetConflictService.getConflictContext(id));
+    }
+
+    // 执行资产解冲突策略（SUPERSEDE_PEER / KEEP_PEER_ARCHIVE_CURRENT / COEXIST_EXEMPT / EDIT_RAW_AND_RECOMPILE）
+    @PostMapping("/nodes/{id}/resolve-conflict")
+    public ApiResponse<WikiDtos.ResolveConflictResponse> resolveNodeConflict(
+            @PathVariable("id") long id,
+            @Valid @RequestBody WikiDtos.ResolveConflictRequest req) {
+        return ApiResponse.ok(assetConflictService.resolveConflict(id, req));
+    }
+
+    // Agent 生成一致性强约束闭环 Demo：L0->L1->L2 提取唯一权威契约 + 冲突门禁 + 多触点生成红线断言与漂移自动纠偏
+    @PostMapping("/agent-demo/consistency-run")
+    public ApiResponse<AgentConsistencyDtos.ConsistencyDemoResponse> runAgentConsistencyDemo(
+            @Valid @RequestBody AgentConsistencyDtos.ConsistencyDemoRequest req) {
+        return ApiResponse.ok(agentConsistencyDemoService.runConsistencyDemo(req));
     }
 
     @GetMapping("/logs")

@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="site.jasoncai.assetwiki.mapper.AssetAliasMapper">
+
+    <sql id="AliasColumns">
+        id, tenant_id, node_id, target_kind, normalized_alias, display_alias,
+        alias_type, weight, status, source_log_id, version, deleted_at,
+        created_by, updated_by, created_at, updated_at
+    </sql>
+
+    <insert id="batchInsertIgnore">
+        INSERT INTO asset_alias (
+            tenant_id, node_id, target_kind, normalized_alias, display_alias,
+            alias_type, weight, status, source_log_id, version, deleted_at,
+            created_by, updated_by
+        ) VALUES
+        <foreach collection="list" item="a" separator=",">
+            (#{a.tenantId}, #{a.nodeId}, #{a.targetKind}, #{a.normalizedAlias}, #{a.displayAlias},
+             #{a.aliasType}, #{a.weight}, #{a.status}, 0, 1, 0,
+             #{a.createdBy}, #{a.updatedBy})
+        </foreach>
+        ON DUPLICATE KEY UPDATE updated_at = CURRENT_TIMESTAMP(3)
+    </insert>
+
+    <select id="selectActiveByNormalized" resultType="site.jasoncai.assetwiki.domain.AssetAliasEntity">
+        SELECT <include refid="AliasColumns"/>
+        FROM asset_alias
+        WHERE tenant_id = #{tenantId}
+          AND status = 1
+          AND deleted_at = 0
+          AND target_kind = 1
+          AND weight &gt;= 0.75
+          AND normalized_alias IN
+          <foreach collection="normalizedAliases" item="n" open="(" separator="," close=")">#{n}</foreach>
+        ORDER BY id ASC
+        LIMIT 200
+    </select>
+
+    <select id="selectByNode" resultType="site.jasoncai.assetwiki.domain.AssetAliasEntity">
+        SELECT <include refid="AliasColumns"/>
+        FROM asset_alias
+        WHERE tenant_id = #{tenantId}
+          AND node_id = #{nodeId}
+          AND target_kind = #{targetKind}
+          AND status = 1
+          AND deleted_at = 0
+        ORDER BY id ASC
+        LIMIT 200
+    </select>
+
+    <select id="selectActiveByNodes" resultType="site.jasoncai.assetwiki.domain.AssetAliasEntity">
+        SELECT <include refid="AliasColumns"/>
+        FROM asset_alias
+        WHERE tenant_id = #{tenantId}
+          AND target_kind = #{targetKind}
+          AND status = 1
+          AND deleted_at = 0
+          AND node_id IN
+          <foreach collection="nodeIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY id ASC
+        LIMIT 1000
+    </select>
+
+    <update id="softDeleteByNode">
+        UPDATE asset_alias
+        SET deleted_at = 1, updated_by = 'system'
+        WHERE tenant_id = #{tenantId} AND node_id = #{nodeId}
+          AND target_kind = #{targetKind} AND deleted_at = 0
+    </update>
+</mapper>

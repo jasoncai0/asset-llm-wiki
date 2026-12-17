@@ -67,8 +67,12 @@ public final class WikiDtos {
             long targetNodeId,
             String linkType,
             String linkTypeLabel,
-            String relationNote
+            String relationNote,
+            String createdBy
     ) {
+        public EdgeView(long id, long sourceNodeId, long targetNodeId, String linkType, String linkTypeLabel, String relationNote) {
+            this(id, sourceNodeId, targetNodeId, linkType, linkTypeLabel, relationNote, "");
+        }
     }
 
     public record ActivatedNodeItem(
@@ -119,7 +123,64 @@ public final class WikiDtos {
     ) {
     }
 
-    // --- 摄入原始资料并触发异步编译 ---
+    // --- 摄入原始资料并触发异步编译（支持插入时附带初始手动连边与插入拓扑回执） ---
+    public record InitialLinkDraft(
+            @NotNull(message = "targetNodeId is required")
+            @Min(value = 1, message = "targetNodeId must be >= 1")
+            Long targetNodeId,
+
+            @NotBlank(message = "linkType is required")
+            @Pattern(regexp = "(?i)(REFERENCES|DERIVED_FROM|CONTRADICTS|SUPERSEDES)",
+                    message = "linkType must be REFERENCES, DERIVED_FROM, CONTRADICTS or SUPERSEDES")
+            String linkType,
+
+            @Size(max = 255, message = "relationNote length <= 255")
+            String relationNote
+    ) {
+    }
+
+    public record ConnectedEdgeTrace(
+            long edgeId,
+            String direction, // OUTBOUND or INBOUND
+            long peerNodeId,
+            String peerSlug,
+            String peerTitle,
+            String linkType,
+            String linkTypeLabel,
+            String origin, // COMPILER_PARSED or USER_DECLARED
+            String relationNote
+    ) {
+    }
+
+    public record CascadedNodeTrace(
+            long nodeId,
+            String slug,
+            String title,
+            String newStatus,
+            String reason
+    ) {
+    }
+
+    public record NodeInsertionTrace(
+            String operationMode, // CREATED_NEW_NODE or APPENDED_RAW_VERSION or DEDUPLICATED
+            long nodeId,
+            String slug,
+            String title,
+            String assetType,
+            int nodeVersion,
+            long parentId,
+            String parentSlug,
+            String parentTitle,
+            String materializedPath,
+            int depth,
+            long rawSourceId,
+            String sourceName,
+            List<ConnectedEdgeTrace> connectedEdges,
+            List<CascadedNodeTrace> cascadedNodes,
+            List<String> conflictMessages
+    ) {
+    }
+
     public record IngestAssetRequest(
             @NotNull(message = "parentId is required")
             @Min(value = 0, message = "parentId must be >= 0")
@@ -151,8 +212,23 @@ public final class WikiDtos {
             String idempotencyKey,
 
             String preferredProvider,
-            boolean compileImmediately
+            boolean compileImmediately,
+
+            @Size(max = 20, message = "initialLinks size <= 20")
+            List<InitialLinkDraft> initialLinks
     ) {
+        public IngestAssetRequest(Long parentId,
+                                  String slug,
+                                  String title,
+                                  int assetType,
+                                  String sourceName,
+                                  String rawText,
+                                  String idempotencyKey,
+                                  String preferredProvider,
+                                  boolean compileImmediately) {
+            this(parentId, slug, title, assetType, sourceName, rawText, idempotencyKey,
+                    preferredProvider, compileImmediately, List.of());
+        }
     }
 
     public record IngestAssetResponse(
@@ -161,7 +237,113 @@ public final class WikiDtos {
             long outboxEventId,
             String slug,
             String compileStatus,
-            boolean deduplicatedByIdempotency
+            boolean deduplicatedByIdempotency,
+            NodeInsertionTrace insertionTrace
+    ) {
+        public IngestAssetResponse(long nodeId,
+                                   long rawSourceId,
+                                   long outboxEventId,
+                                   String slug,
+                                   String compileStatus,
+                                   boolean deduplicatedByIdempotency) {
+            this(nodeId, rawSourceId, outboxEventId, slug, compileStatus, deduplicatedByIdempotency, null);
+        }
+    }
+
+    // --- 资产解冲突工作台 DTO ---
+    public record ConflictPeerCard(
+            long nodeId,
+            String slug,
+            String title,
+            String assetType,
+            String compileStatus,
+            int version,
+            String primaryColorHex,
+            String l0Summary,
+            String l1Outline
+    ) {
+    }
+
+    public record ConflictContextResponse(
+            ConflictPeerCard currentNode,
+            List<ConflictPeerCard> conflictingPeers,
+            List<EdgeView> contradictEdges,
+            List<LintIssueView> openIssues,
+            List<CascadedNodeTrace> impactedDownstreamNodes,
+            String latestRawText
+    ) {
+    }
+
+    public record ResolveConflictRequest(
+            @NotBlank(message = "strategy is required")
+            @Pattern(regexp = "(?i)(SUPERSEDE_PEER|KEEP_PEER_ARCHIVE_CURRENT|COEXIST_EXEMPT|EDIT_RAW_AND_RECOMPILE)",
+                    message = "strategy must be SUPERSEDE_PEER, KEEP_PEER_ARCHIVE_CURRENT, COEXIST_EXEMPT or EDIT_RAW_AND_RECOMPILE")
+            String strategy,
+
+            Long peerNodeId,
+            Integer expectedVersion,
+            boolean healDownstreamStale,
+
+            @Size(max = 240, message = "resolutionNote length <= 240")
+            String resolutionNote,
+
+            @Size(max = 65535, message = "updatedRawText length <= 64KB")
+            String updatedRawText
+    ) {
+    }
+
+    public record ResolveConflictResponse(
+            String strategyApplied,
+            long primaryNodeId,
+            String primaryNodeSlug,
+            String primaryNodeNewStatus,
+            Long peerNodeId,
+            String peerNodeSlug,
+            String peerNodeNewStatus,
+            String edgeTransitionSummary,
+            int resolvedIssueCount,
+            List<CascadedNodeTrace> healedDownstreamNodes
+    ) {
+    }
+
+    // --- 手动重编与手动关系边 ---
+    public record RecompileNodeResponse(
+            long nodeId,
+            long rawSourceId,
+            long outboxEventId,
+            String slug,
+            String compileStatus,
+            boolean compileImmediately
+    ) {
+    }
+
+    public record CreateLinkRequest(
+            @NotNull(message = "sourceNodeId is required")
+            @Min(value = 1, message = "sourceNodeId must be >= 1")
+            Long sourceNodeId,
+
+            @NotNull(message = "targetNodeId is required")
+            @Min(value = 1, message = "targetNodeId must be >= 1")
+            Long targetNodeId,
+
+            @NotBlank(message = "linkType is required")
+            @Pattern(regexp = "(?i)(REFERENCES|DERIVED_FROM|CONTRADICTS|SUPERSEDES)",
+                    message = "linkType must be REFERENCES, DERIVED_FROM, CONTRADICTS or SUPERSEDES")
+            String linkType,
+
+            @Size(max = 255, message = "relationNote length <= 255")
+            String relationNote
+    ) {
+    }
+
+    public record CreateLinkResponse(
+            long id,
+            long sourceNodeId,
+            long targetNodeId,
+            String linkType,
+            String linkTypeLabel,
+            String relationNote,
+            boolean duplicated
     ) {
     }
 

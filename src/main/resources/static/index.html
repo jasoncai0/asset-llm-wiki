@@ -491,6 +491,131 @@
       fill: none;
       flex-shrink: 0;
     }
+
+    button.danger-soft {
+      background: var(--err-bg);
+      border-color: var(--err-border);
+      color: var(--err-fg);
+    }
+    button.danger-soft:hover:not(:disabled) {
+      background: #F8D7DA;
+    }
+
+    button.ok-solid {
+      background: var(--ok-fg);
+      border-color: var(--ok-fg);
+      color: #FFFFFF;
+    }
+    button.ok-solid:hover:not(:disabled) {
+      background: #0F5434;
+      border-color: #0F5434;
+    }
+
+    .badge.new-tag {
+      background: var(--accent-tint);
+      color: var(--accent);
+      border-color: #B8D2F8;
+    }
+
+    /* Insertion & Connection Receipt + Topology */
+    .op-receipt {
+      border: 1px solid #B8D2F8;
+      background: #F7FAFF;
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      margin-bottom: 14px;
+    }
+
+    .op-receipt.resolved {
+      border-color: var(--ok-border);
+      background: #F4FBF7;
+    }
+
+    .step-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 8px;
+      margin: 10px 0;
+    }
+
+    .step-cell {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      font-size: 12px;
+    }
+
+    .step-cell strong {
+      display: block;
+      font-size: 12px;
+      color: var(--ink-primary);
+      margin-bottom: 3px;
+    }
+
+    .topo-canvas {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-sm);
+      padding: 8px;
+      overflow-x: auto;
+    }
+
+    .topo-canvas svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    /* Conflict Resolution Workbench */
+    .conflict-workbench {
+      border: 1px solid var(--err-border);
+      background: #FFF9FA;
+      border-radius: var(--radius-md);
+      padding: 14px;
+    }
+
+    .diff-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 10px;
+      margin: 10px 0;
+    }
+
+    .diff-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+    }
+
+    .chip-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .pending-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 11.5px;
+      background: var(--accent-tint);
+      border: 1px solid #B8D2F8;
+      color: var(--accent);
+    }
+
+    .pending-chip button {
+      border: none;
+      background: transparent;
+      color: var(--accent);
+      padding: 0 2px;
+      font-size: 12px;
+      line-height: 1;
+    }
   </style>
 </head>
 <body>
@@ -573,6 +698,7 @@
           一键演示：入库 v2 规范触发冲突
         </button>
         <button type="button" id="toggleIngestFormBtn">+ 入库原始资产</button>
+        <button type="button" id="toggleLinkFormBtn">+ 添加关系边</button>
         <button type="button" id="batchActivateBtn">批量激活勾选 (L1)</button>
       </div>
 
@@ -601,11 +727,61 @@
         </div>
         <div class="form-row">
           <label>不可变原始文档内容 (支持 #RRGGBB 色值提取与 [[slug]] 引用)</label>
-          <textarea id="ingestRawText" rows="4" placeholder="输入 Markdown 原始材料..."></textarea>
+          <textarea id="ingestRawText" rows="4" placeholder="输入 Markdown 原始材料，例如引用 [[brand-spec-v1]] 或定义主色 #00C896..."></textarea>
+          <div id="ingestDetectedSlugsHint" style="font-size:11.5px; color:var(--ink-secondary);">
+            编译期将自动解析正文中的 [[slug]] 引用并与同类型规范比对冲突。
+          </div>
+        </div>
+        <div class="form-row" style="border-top:1px dashed var(--border-default); padding-top:8px;">
+          <label>插入时同步建立显式节点连接（可选，user:* 边跨重编保留）</label>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <select id="ingestLinkTargetSelect" style="flex:1; min-width:130px;"></select>
+            <select id="ingestLinkTypeSelect" style="width:128px;">
+              <option value="REFERENCES">REFERENCES 引用</option>
+              <option value="DERIVED_FROM">DERIVED_FROM 衍生</option>
+              <option value="SUPERSEDES">SUPERSEDES 替代</option>
+              <option value="CONTRADICTS">CONTRADICTS 冲突</option>
+            </select>
+            <button type="button" id="addPendingIngestLinkBtn" style="padding:4px 9px; font-size:12px;">+ 加入连接</button>
+          </div>
+          <input type="text" id="ingestLinkNoteInput" placeholder="连接说明（可选）" style="margin-top:4px;" />
+          <div class="chip-list" id="pendingIngestLinksBox"></div>
         </div>
         <div style="display:flex; gap:8px; justify-content:flex-end;">
           <button type="button" id="cancelIngestBtn">收起</button>
-          <button type="button" class="primary" id="submitIngestBtn">幂等入库并 Outbox 编译</button>
+          <button type="button" class="primary" id="submitIngestBtn">插入节点并建立图谱连接</button>
+        </div>
+      </div>
+
+      <!-- Manual graph edge form: creates user:* edges that survive compiler re-runs -->
+      <div class="inline-form" id="linkFormBox">
+        <div class="form-row">
+          <label>源节点 (source)</label>
+          <select id="linkSourceSelect"></select>
+        </div>
+        <div class="form-row">
+          <label>目标节点 (target)</label>
+          <select id="linkTargetSelect"></select>
+        </div>
+        <div class="form-row">
+          <label>关系类型</label>
+          <select id="linkTypeSelect">
+            <option value="REFERENCES">REFERENCES · 引用关联</option>
+            <option value="DERIVED_FROM">DERIVED_FROM · 产物衍生自</option>
+            <option value="CONTRADICTS">CONTRADICTS · 事实冲突</option>
+            <option value="SUPERSEDES">SUPERSEDES · 版本替代</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label>关系说明（可选，最多 255 字）</label>
+          <input type="text" id="linkNoteInput" maxlength="255" placeholder="例如：海报主色引用旧版品牌规范" />
+        </div>
+        <div style="font-size:11.5px; color:var(--ink-secondary); line-height:1.5;">
+          手动关系只写图谱，不触发编译状态机；重编该 source 时会保留手动边。
+        </div>
+        <div style="display:flex; gap:8px; justify-content:flex-end;">
+          <button type="button" id="cancelLinkBtn">收起</button>
+          <button type="button" class="primary" id="submitLinkBtn">写入关系边</button>
         </div>
       </div>
 
@@ -616,6 +792,7 @@
     <section class="panel">
       <nav class="tabs" role="tablist">
         <button type="button" class="tab-btn active" data-tab="tab-inspect">渐进上下文检视 (L0 / L1 / L2)</button>
+        <button type="button" class="tab-btn" data-tab="tab-consistency">Agent 一致性约束 Demo</button>
         <button type="button" class="tab-btn" data-tab="tab-agent">Agent 渐进推理与产物回写</button>
         <button type="button" class="tab-btn" data-tab="tab-mcp">MCP 工具协议调试 (/mcp)</button>
       </nav>
@@ -626,10 +803,52 @@
 
       <!-- Tab 1: Node Progressive Inspector -->
       <div class="tab-pane active" id="tab-inspect">
+        <div id="operationReceiptSlot"></div>
         <div id="inspectEmptyState" style="color:var(--ink-secondary); padding:16px 0;">
-          点击左侧任意资产节点查看 L0 目录摘要、L1 结构化要点、显式双向图谱边、L2 编译全文与不可变 Raw 源文件；或勾选多个节点点击「批量激活勾选 (L1)」验证恒定 4 条 SQL 批量加载。
+          点击左侧任意资产节点查看 L0 目录摘要、L1 结构化要点、显式双向图谱边、L2 编译全文与不可变 Raw 源文件；插入节点或解冲突后将在上方实时展示图谱连接拓扑与状态迁移回执。
         </div>
         <div id="inspectContentBox" class="tier-grid" style="display:none;"></div>
+      </div>
+
+      <!-- Tab 1.5: Multi-Channel Agent Generation Consistency Guard Demo -->
+      <div class="tab-pane" id="tab-consistency">
+        <div class="tier-grid">
+          <div class="section-box">
+            <h4>
+              <span>跨触点营销套件生成 · AssetWiki 强约束一致性闭环</span>
+              <span class="badge new-tag">前置冲突门禁 + 权威契约锁定 + 后置断言自愈</span>
+            </h4>
+            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:10px; margin-bottom:10px;">
+              <div class="form-row" style="margin:0;">
+                <label>宣发战役主题</label>
+                <input type="text" id="consThemeInput" value="2026夏季星河极光气泡水全渠道联名宣发" />
+              </div>
+              <div class="form-row" style="margin:0;">
+                <label>并发/序列生成触点（逗号分隔，1~5 个）</label>
+                <input type="text" id="consChannelsInput" value="电商详情页首图 KV, 限定瓶身标签与周边贴纸, 线下商场灯箱海报" />
+              </div>
+            </div>
+            <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+              <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+                <label class="ctrl-label" style="cursor:pointer;">
+                  <input type="checkbox" id="consStrictGateChk" checked />
+                  开启前置冲突门禁（未解冲突时阻断盲目生成）
+                </label>
+                <label class="ctrl-label" style="cursor:pointer;">
+                  <input type="checkbox" id="consSimulateDriftChk" checked />
+                  在第 2 触点注入一次幻觉漂移，演示护栏拦截与自动纠偏
+                </label>
+                <label class="ctrl-label" style="cursor:pointer;">
+                  <input type="checkbox" id="consCommitArtifactChk" />
+                  100% 合规通过后写回资产树
+                </label>
+              </div>
+              <button type="button" class="primary" id="runConsistencyDemoBtn">运行 Agent 一致性约束闭环</button>
+            </div>
+          </div>
+
+          <div id="consistencyResultBox" class="tier-grid" style="display:none;"></div>
+        </div>
       </div>
 
       <!-- Tab 2: Progressive Agent Query & Compounding Writeback -->
@@ -669,6 +888,7 @@
               <div style="display:flex; gap:6px;">
                 <button type="button" class="mcp-preset" data-method="tools/list">tools/list</button>
                 <button type="button" class="mcp-preset" data-method="discover">wiki_discover_tree</button>
+                <button type="button" class="mcp-preset" data-method="consistency">wiki_agent_consistency_run</button>
                 <button type="button" class="mcp-preset" data-method="lint">wiki_run_lint</button>
               </div>
             </h4>
@@ -711,6 +931,8 @@
       principal: 'lovart-owner',
       nodes: [],
       selectedNodeId: null,
+      lastInsertedNodeId: null,
+      pendingInitialLinks: [],
       checkedIds: new Set()
     };
 
@@ -795,7 +1017,48 @@
         parentSelect.appendChild(opt);
       });
 
+      populateLinkSelects();
       renderTreeList();
+    }
+
+    function populateLinkSelects() {
+      const assets = state.nodes.filter(n => n.assetType !== 'SPACE');
+      const sourceSel = document.getElementById('linkSourceSelect');
+      const targetSel = document.getElementById('linkTargetSelect');
+      const ingestTargetSel = document.getElementById('ingestLinkTargetSelect');
+
+      const fill = (sel) => {
+        if (!sel) return;
+        const previous = sel.value;
+        sel.innerHTML = '';
+        assets.forEach(n => {
+          const opt = document.createElement('option');
+          opt.value = String(n.id);
+          opt.textContent = `${n.title} (${n.slug} / #${n.id})`;
+          sel.appendChild(opt);
+        });
+        if (assets.some(n => String(n.id) === previous)) sel.value = previous;
+      };
+      fill(sourceSel);
+      fill(targetSel);
+      fill(ingestTargetSel);
+
+      if (sourceSel && state.selectedNodeId && assets.some(n => n.id === state.selectedNodeId)) {
+        sourceSel.value = String(state.selectedNodeId);
+      }
+      refreshLinkTargetOptions();
+    }
+
+    function refreshLinkTargetOptions() {
+      const sourceSel = document.getElementById('linkSourceSelect');
+      const targetSel = document.getElementById('linkTargetSelect');
+      if (!sourceSel || !targetSel) return;
+      const sourceId = sourceSel.value;
+      Array.from(targetSel.options).forEach(opt => { opt.disabled = opt.value === sourceId; });
+      if (targetSel.value === sourceId || !targetSel.value) {
+        const alternative = Array.from(targetSel.options).find(opt => !opt.disabled);
+        targetSel.value = alternative ? alternative.value : '';
+      }
     }
 
     function renderTreeList() {
@@ -826,6 +1089,7 @@
               <div class="node-title-row">
                 ${colorDot}
                 <span class="node-title">${escapeHtml(n.title)}</span>
+                ${state.lastInsertedNodeId === n.id ? '<span class="badge new-tag">刚插入</span>' : ''}
                 ${n.assetType !== 'SPACE' ? `<span class="${statusBadgeClass(n.compileStatus)}">${escapeHtml(n.compileStatusLabel)}</span>` : ''}
               </div>
               <div class="node-meta">
@@ -855,6 +1119,168 @@
       });
     }
 
+    function renderInsertionReceipt(trace) {
+      const slot = document.getElementById('operationReceiptSlot');
+      if (!trace || !slot) return;
+      const edges = trace.connectedEdges || [];
+      const cascaded = trace.cascadedNodes || [];
+      const conflicts = trace.conflictMessages || [];
+      const manualCount = edges.filter(e => e.origin === 'USER_DECLARED').length;
+      const compilerCount = edges.length - manualCount;
+      const modeText = trace.operationMode === 'CREATED_NEW_NODE'
+        ? '新建树节点并挂载'
+        : (trace.operationMode === 'APPENDED_RAW_VERSION' ? '既有节点追加新原文版本' : '幂等去重命中');
+
+      // Build dynamic SVG topology: Parent Space (left) -> Inserted Node (center) -> Connected Peers (right) -> Cascaded Stale (far right)
+      const peerRows = Math.max(1, edges.length);
+      const casRows = cascaded.length;
+      const svgH = Math.max(150, Math.max(peerRows, casRows) * 56 + 34);
+      const centerY = Math.round(svgH / 2);
+      const hasCascade = casRows > 0;
+      const svgW = hasCascade ? 900 : 700;
+
+      const trunc = (s, len) => {
+        if (!s) return '';
+        return s.length > len ? s.slice(0, len) + '…' : s;
+      };
+
+      const edgeColor = (lt) => {
+        if (lt === 'CONTRADICTS') return '#B02A37';
+        if (lt === 'SUPERSEDES') return '#146C43';
+        return '#0F56B3';
+      };
+
+      let peerSvg = '';
+      if (edges.length === 0) {
+        peerSvg = `
+          <rect x="470" y="${centerY - 22}" width="205" height="44" rx="6" fill="#F8F9FA" stroke="#DCDFE4" stroke-dasharray="4 3"/>
+          <text x="572" y="${centerY + 4}" text-anchor="middle" font-size="11.5" fill="#767D86">无出/入关系边 (孤儿节点)</text>
+        `;
+      } else {
+        edges.forEach((e, idx) => {
+          const py = Math.round(((idx + 0.5) / edges.length) * (svgH - 20)) + 10;
+          const stroke = edgeColor(e.linkType);
+          const dash = e.linkType === 'CONTRADICTS' ? 'stroke-dasharray="5 3"' : '';
+          const originTag = e.origin === 'USER_DECLARED' ? '手动' : '编译';
+          const dirArrow = e.direction === 'OUTBOUND' ? '->' : '<-';
+          peerSvg += `
+            <path d="M 402 ${centerY} C 436 ${centerY}, 440 ${py}, 476 ${py}" fill="none" stroke="${stroke}" stroke-width="1.6" ${dash}/>
+            <text x="439" y="${Math.round((centerY + py) / 2) - 5}" text-anchor="middle" font-size="10" fill="${stroke}" font-weight="600">${escapeHtml(e.linkType)} (${originTag})</text>
+            <g class="topo-jump" data-jump-id="${e.peerNodeId}" style="cursor:pointer;">
+              <rect x="478" y="${py - 21}" width="200" height="42" rx="6" fill="#FFFFFF" stroke="${stroke}" stroke-width="1.3"/>
+              <text x="488" y="${py - 4}" font-size="12" font-weight="600" fill="#17191C">${dirArrow} ${escapeHtml(trunc(e.peerTitle, 13))}</text>
+              <text x="488" y="${py + 12}" font-size="10.5" font-family="monospace" fill="#4E545C">${escapeHtml(e.peerSlug)} (#${e.peerNodeId})</text>
+            </g>
+          `;
+        });
+      }
+
+      let cascadeSvg = '';
+      if (hasCascade) {
+        cascaded.forEach((cn, idx) => {
+          const cy = Math.round(((idx + 0.5) / casRows) * (svgH - 20)) + 10;
+          cascadeSvg += `
+            <path d="M 678 ${centerY} C 702 ${centerY}, 706 ${cy}, 724 ${cy}" fill="none" stroke="#8A5300" stroke-width="1.5" stroke-dasharray="4 3"/>
+            <g class="topo-jump" data-jump-id="${cn.nodeId}" style="cursor:pointer;">
+              <rect x="726" y="${cy - 21}" width="164" height="42" rx="6" fill="#FEF5E6" stroke="#D97706" stroke-width="1.3"/>
+              <text x="735" y="${cy - 4}" font-size="11.5" font-weight="600" fill="#8A5300">级联 STALE: ${escapeHtml(trunc(cn.title, 9))}</text>
+              <text x="735" y="${cy + 12}" font-size="10.5" font-family="monospace" fill="#8A5300">${escapeHtml(cn.slug)}</text>
+            </g>
+          `;
+        });
+      }
+
+      slot.innerHTML = `
+        <div class="op-receipt">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <strong style="font-size:13.5px; color:var(--accent);">节点插入与图谱连接操作回执：${escapeHtml(trace.title)} (${escapeHtml(trace.slug)})</strong>
+            <button type="button" id="closeReceiptBtn" style="padding:2px 8px; font-size:11.5px;">收起回执</button>
+          </div>
+          <div class="step-strip">
+            <div class="step-cell">
+              <strong>1. 树目录挂载 (${escapeHtml(modeText)})</strong>
+              父目录: ${escapeHtml(trace.parentTitle)}<br/>
+              物化路径: <code class="slug-code">${escapeHtml(trace.materializedPath)}</code> (v${trace.nodeVersion})
+            </div>
+            <div class="step-cell">
+              <strong>2. 不可变原文追加</strong>
+              Raw ID: <code class="slug-code">#${trace.rawSourceId}</code><br/>
+              来源: ${escapeHtml(trace.sourceName)}
+            </div>
+            <div class="step-cell">
+              <strong>3. 图谱边连接 (${edges.length} 条)</strong>
+              编译器自动提取: <b>${compilerCount}</b> 条<br/>
+              插入时人工声明: <b>${manualCount}</b> 条
+            </div>
+            <div class="step-cell">
+              <strong>4. 冲突与下游血缘级联</strong>
+              检出事实冲突: <b style="color:${conflicts.length ? 'var(--err-fg)' : 'inherit'}">${conflicts.length}</b> 项<br/>
+              下游级联置 STALE: <b style="color:${cascaded.length ? 'var(--warn-fg)' : 'inherit'}">${cascaded.length}</b> 个
+            </div>
+          </div>
+          <div class="topo-canvas">
+            <svg viewBox="0 0 ${svgW} ${svgH}" role="img" aria-label="本次节点插入与连接拓扑图">
+              <!-- Parent Space -->
+              <rect x="12" y="${centerY - 24}" width="164" height="48" rx="6" fill="#F5F5F3" stroke="#BFC5CE"/>
+              <text x="22" y="${centerY - 5}" font-size="11.5" font-weight="600" fill="#17191C">父空间: ${escapeHtml(trunc(trace.parentTitle, 10))}</text>
+              <text x="22" y="${centerY + 13}" font-size="10.5" font-family="monospace" fill="#4E545C">ID=#${trace.parentId} 挂载子树</text>
+
+              <path d="M 176 ${centerY} L 214 ${centerY}" stroke="#767D86" stroke-width="1.5"/>
+              <polygon points="214,${centerY - 4} 222,${centerY} 214,${centerY + 4}" fill="#767D86"/>
+
+              <!-- Newly Inserted Node -->
+              <rect x="224" y="${centerY - 28}" width="178" height="56" rx="7" fill="#EBF2FC" stroke="#0F56B3" stroke-width="1.8"/>
+              <text x="234" y="${centerY - 8}" font-size="12.5" font-weight="700" fill="#0F56B3">${escapeHtml(trunc(trace.title, 12))}</text>
+              <text x="234" y="${centerY + 9}" font-size="10.5" font-family="monospace" fill="#17191C">${escapeHtml(trace.slug)} (#${trace.nodeId})</text>
+              <text x="234" y="${centerY + 22}" font-size="10" fill="#4E545C">path=${escapeHtml(trace.materializedPath)}</text>
+
+              ${peerSvg}
+              ${cascadeSvg}
+            </svg>
+          </div>
+          ${conflicts.length > 0 ? `<div style="margin-top:8px; font-size:12px; color:var(--err-fg);">检测到资产冲突，请直接在下方「资产冲突消解工作台」选择替代旧规范、豁免并存、修订原文或驳回归档。</div>` : ''}
+        </div>
+      `;
+      document.getElementById('closeReceiptBtn').addEventListener('click', () => { slot.innerHTML = ''; });
+      slot.querySelectorAll('.topo-jump').forEach(g => {
+        g.addEventListener('click', () => inspectSingleNode(Number(g.dataset.jumpId)));
+      });
+    }
+
+    function renderConflictResolutionReceipt(res) {
+      const slot = document.getElementById('operationReceiptSlot');
+      if (!res || !slot) return;
+      const healed = res.healedDownstreamNodes || [];
+      slot.innerHTML = `
+        <div class="op-receipt resolved">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <strong style="font-size:13.5px; color:var(--ok-fg);">资产解冲突执行完成（策略：${escapeHtml(res.strategyApplied)}）</strong>
+            <button type="button" id="closeResolveReceiptBtn" style="padding:2px 8px; font-size:11.5px;">收起回执</button>
+          </div>
+          <div class="step-strip">
+            <div class="step-cell">
+              <strong>主节点状态迁移</strong>
+              <code class="slug-code">${escapeHtml(res.primaryNodeSlug)}</code> -> <b>${escapeHtml(res.primaryNodeNewStatus)}</b>
+            </div>
+            <div class="step-cell">
+              <strong>关系边转换结果</strong>
+              ${escapeHtml(res.edgeTransitionSummary)}
+            </div>
+            <div class="step-cell">
+              <strong>治理工单闭环</strong>
+              同步关闭冲突/陈旧工单: <b>${res.resolvedIssueCount}</b> 项
+            </div>
+            <div class="step-cell">
+              <strong>下游陈旧资产恢复</strong>
+              ${healed.length > 0
+                ? healed.map(h => `<code class="slug-code">${escapeHtml(h.slug)}</code> -> ${escapeHtml(h.newStatus)}`).join('<br/>')
+                : '无受波及下游或未勾选自动恢复'}
+            </div>
+          </div>
+        </div>
+      `;
+      document.getElementById('closeResolveReceiptBtn').addEventListener('click', () => { slot.innerHTML = ''; });
+    }
     async function inspectSingleNode(nodeId) {
       state.selectedNodeId = nodeId;
       renderTreeList();
@@ -865,27 +1291,62 @@
         const box = document.getElementById('inspectContentBox');
         box.style.display = 'grid';
 
-        const edgesHtml = (data.links && data.links.length > 0)
-          ? `<table class="data-table">
-              <thead><tr><th>方向</th><th>边类型</th><th>对端节点 ID</th><th>编译关系说明</th></tr></thead>
+        const allLinks = data.links || [];
+        const outboundLinks = allLinks.filter(l => l.sourceNodeId === data.id);
+        const inboundLinks = allLinks.filter(l => l.targetNodeId === data.id);
+        const hasConflict = data.compileStatus === 'CONFLICT_DETECTED'
+          || allLinks.some(l => l.linkType === 'CONTRADICTS');
+
+        const peerHtml = (peerId) => {
+          const peer = state.nodes.find(n => n.id === peerId);
+          return peer
+            ? `<a href="javascript:void(0)" class="peer-jump-link" data-jump-id="${peerId}" style="color:var(--accent); text-decoration:none; font-weight:550;">${escapeHtml(peer.title)}</a> <span class="slug-code">#${peerId}</span>`
+            : `<span class="slug-code">#${peerId}</span>`;
+        };
+        const originBadge = (createdBy) => {
+          if (createdBy && createdBy.startsWith('user:')) {
+            return '<span class="badge new-tag">手动连接</span>';
+          }
+          return '<span class="badge">编译提取</span>';
+        };
+        const renderEdgeTable = (links, peerKey) => {
+          if (links.length === 0) {
+            return '<div style="color:var(--ink-muted); font-size:12.5px; padding:6px 0;">暂无关系边。</div>';
+          }
+          return `<table class="data-table">
+              <thead><tr><th>对端节点</th><th>边类型</th><th>来源</th><th>关系说明</th><th>边 ID</th></tr></thead>
               <tbody>
-                ${data.links.map(l => `
+                ${links.map(l => `
                   <tr>
-                    <td>${l.sourceNodeId === data.id ? '出边 ->' : '<- 反向入边'}</td>
+                    <td>${peerHtml(l[peerKey])}</td>
                     <td><span class="slug-code">${escapeHtml(l.linkType)}</span> ${escapeHtml(l.linkTypeLabel)}</td>
-                    <td>#${l.sourceNodeId === data.id ? l.targetNodeId : l.sourceNodeId}</td>
+                    <td>${originBadge(l.createdBy)}</td>
                     <td>${escapeHtml(l.relationNote)}</td>
+                    <td class="slug-code">#${l.id}</td>
                   </tr>
                 `).join('')}
               </tbody>
-             </table>`
-          : '<div style="color:var(--ink-muted); font-size:12.5px;">暂无显式双向图谱边（若非目录节点将被 Lint 识别为孤儿资产）。</div>';
+             </table>`;
+        };
+        const edgesHtml = `
+          <div style="margin-bottom:10px;">
+            <div style="font-weight:600; font-size:12.5px; margin-bottom:4px;">出度 outbound：本节点指向其他节点 (${outboundLinks.length})</div>
+            ${renderEdgeTable(outboundLinks, 'targetNodeId')}
+          </div>
+          <div>
+            <div style="font-weight:600; font-size:12.5px; margin-bottom:4px;">入度 inbound：其他节点指向本节点 (${inboundLinks.length})</div>
+            ${renderEdgeTable(inboundLinks, 'sourceNodeId')}
+          </div>`;
 
         box.innerHTML = `
           <div class="section-box">
             <h4>
               <span>${escapeHtml(data.title)} <span class="slug-code">${escapeHtml(data.slug)}</span></span>
-              <span class="${statusBadgeClass(data.compileStatus)}">${escapeHtml(data.compileStatus)} (v${data.version})</span>
+              <span style="display:flex; align-items:center; gap:8px;">
+                <span class="${statusBadgeClass(data.compileStatus)}">${escapeHtml(data.compileStatus)} (v${data.version})</span>
+                ${data.assetType !== 'SPACE' ? '<button type="button" id="quickConnectFromNodeBtn" style="padding:3px 9px; font-size:12px;">+ 连接其他节点</button>' : ''}
+                ${data.assetType !== 'SPACE' ? '<button type="button" class="primary" id="recompileNodeBtn" style="padding:3px 9px; font-size:12px;">重新编译</button>' : ''}
+              </span>
             </h4>
             <div style="font-size:12.5px; color:var(--ink-secondary);">
               物化路径: <code class="slug-code">${escapeHtml(data.materializedPath)}</code>
@@ -896,13 +1357,18 @@
             <p style="margin:8px 0 0; font-size:13px;"><strong>L0 目录一句话摘要：</strong>${escapeHtml(data.l0Summary)}</p>
           </div>
 
+          <div id="conflictWorkbenchContainer" style="display:${hasConflict ? 'block' : 'none'};"></div>
+
           <div class="section-box">
             <h4><span>L1 激活层：结构化核心事实摘要 (Activation Tier — 独立查询不拉大文本)</span></h4>
             <pre class="md-block">${escapeHtml(data.l1Outline)}</pre>
           </div>
 
           <div class="section-box">
-            <h4><span>双向知识图谱关系边 (asset_wiki_link 显式表索引查询)</span></h4>
+            <h4>
+              <span>知识图谱关系边 (asset_wiki_link 显式表索引查询)</span>
+              <span class="badge">出度 ${outboundLinks.length} / 入度 ${inboundLinks.length}</span>
+            </h4>
             ${edgesHtml}
           </div>
 
@@ -917,8 +1383,174 @@
             <pre class="md-block">${escapeHtml(data.rawText)}</pre>
           </div>` : ''}
         `;
+        bindInspectActions(data);
+        if (hasConflict) {
+          await loadConflictWorkbench(data.id);
+        }
       } catch (err) {
         showBanner('读取节点失败: ' + err.message, true);
+      }
+    }
+
+    function bindInspectActions(data) {
+      const recompileBtn = document.getElementById('recompileNodeBtn');
+      if (recompileBtn) {
+        recompileBtn.addEventListener('click', () => recompileNode(data.id, recompileBtn));
+      }
+      const quickConnBtn = document.getElementById('quickConnectFromNodeBtn');
+      if (quickConnBtn) {
+        quickConnBtn.addEventListener('click', () => {
+          populateLinkSelects();
+          document.getElementById('linkSourceSelect').value = String(data.id);
+          refreshLinkTargetOptions();
+          document.getElementById('linkFormBox').classList.add('open');
+          document.getElementById('linkFormBox').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
+      }
+      document.querySelectorAll('.peer-jump-link').forEach(a => {
+        a.addEventListener('click', () => inspectSingleNode(Number(a.dataset.jumpId)));
+      });
+    }
+
+    async function loadConflictWorkbench(nodeId) {
+      const container = document.getElementById('conflictWorkbenchContainer');
+      if (!container) return;
+      try {
+        const ctx = await apiCall(`/api/v1/wiki/nodes/${nodeId}/conflict-context`);
+        const cur = ctx.currentNode;
+        const peers = ctx.conflictingPeers || [];
+        const firstPeer = peers.length > 0 ? peers[0] : null;
+        const downstream = ctx.impactedDownstreamNodes || [];
+
+        const renderPeerCard = (card, roleTitle) => `
+          <div class="diff-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <strong style="font-size:12.5px;">${escapeHtml(roleTitle)}: ${escapeHtml(card.title)}</strong>
+              <span class="${statusBadgeClass(card.compileStatus)}">${escapeHtml(card.compileStatus)} (v${card.version})</span>
+            </div>
+            <div style="font-size:12px; color:var(--ink-secondary); margin-bottom:6px;">
+              标识: <code class="slug-code">${escapeHtml(card.slug)}</code> (#${card.nodeId})
+              ${card.primaryColorHex ? `｜ 色值: <span class="color-dot" style="background:${escapeHtml(card.primaryColorHex)}"></span> <code class="slug-code">${escapeHtml(card.primaryColorHex)}</code>` : ''}
+            </div>
+            <pre class="md-block" style="max-height:130px; font-size:11.5px;">${escapeHtml(card.l1Outline || card.l0Summary)}</pre>
+          </div>
+        `;
+
+        container.innerHTML = `
+          <div class="conflict-workbench">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <strong style="font-size:13.5px; color:var(--err-fg);">资产冲突消解工作台（联动更新状态机、图谱关系边与下游 STALE 资产）</strong>
+              <span class="badge conflict">待消解冲突 ${ctx.openIssues.length || 1} 项</span>
+            </div>
+
+            <div class="diff-grid">
+              ${renderPeerCard(cur, '当前冲突资产')}
+              ${firstPeer ? renderPeerCard(firstPeer, '存量冲突对端') : '<div class="diff-card" style="color:var(--ink-muted);">无显式对端规范节点，可直接豁免或修订原文重编。</div>'}
+            </div>
+
+            ${downstream.length > 0 ? `
+              <div style="font-size:12px; background:var(--warn-bg); border:1px solid var(--warn-border); color:var(--warn-fg); padding:8px 10px; border-radius:6px; margin-bottom:10px;">
+                <strong>受波及下游陈旧资产 (${downstream.length} 个)：</strong>
+                ${downstream.map(d => `<span class="slug-code">${escapeHtml(d.title)} (${escapeHtml(d.slug)}: ${escapeHtml(d.newStatus)})</span>`).join(' ')}
+              </div>
+            ` : ''}
+
+            <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:10px;">
+              <input type="text" id="conflictNoteInput" placeholder="输入解冲突决议说明（写入审计账本与关系边备注）" value="确认采纳 2026 夏季新版规范，替代旧版参数" style="flex:1; min-width:240px;" />
+              <label class="ctrl-label" style="cursor:pointer;">
+                <input type="checkbox" id="healDownstreamChk" checked />
+                同步将受波及下游引用迁移至新版并解除 STALE 状态
+              </label>
+            </div>
+
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="ok-solid" id="btnResolveSupersede">
+                1. 采纳当前新版并替代旧规范 (SUPERSEDES)
+              </button>
+              <button type="button" class="accent-soft" id="btnResolveCoexist">
+                2. 特批双版本并存豁免 (转为 REFERENCES)
+              </button>
+              <button type="button" id="btnToggleEditRawResolve">
+                3. 在线修订原文并重编消歧
+              </button>
+              <button type="button" class="danger-soft" id="btnResolveArchiveCurrent">
+                4. 驳回并归档当前冲突资产 (保留旧版)
+              </button>
+            </div>
+
+            <div id="editRawResolveBox" style="display:none; margin-top:10px; padding-top:10px; border-top:1px dashed var(--err-border);">
+              <div style="font-size:12px; color:var(--ink-secondary); margin-bottom:4px;">修订下方原始 Markdown（例如对齐主色参数后在事务外重走 Outbox 编译）：</div>
+              <textarea id="conflictUpdatedRawInput" rows="5" style="width:100%; font-family:var(--font-mono); font-size:12px; margin-bottom:8px;">${escapeHtml(ctx.latestRawText || '')}</textarea>
+              <div style="display:flex; justify-content:flex-end; gap:8px;">
+                <button type="button" class="primary" id="btnSubmitEditRawResolve">提交修订原文并重新编译</button>
+              </div>
+            </div>
+          </div>
+        `;
+
+        const runStrategy = async (strategy) => {
+          try {
+            const payload = {
+              strategy,
+              peerNodeId: firstPeer ? firstPeer.nodeId : null,
+              expectedVersion: cur.version,
+              healDownstreamStale: document.getElementById('healDownstreamChk').checked,
+              resolutionNote: document.getElementById('conflictNoteInput').value.trim(),
+              updatedRawText: strategy === 'EDIT_RAW_AND_RECOMPILE'
+                ? document.getElementById('conflictUpdatedRawInput').value
+                : null
+            };
+            const res = await apiCall(`/api/v1/wiki/nodes/${nodeId}/resolve-conflict`, {
+              method: 'POST',
+              body: JSON.stringify(payload)
+            });
+            renderConflictResolutionReceipt(res);
+            showBanner(`资产解冲突成功 [${res.strategyApplied}]：${res.edgeTransitionSummary}`);
+            await refreshAll(true);
+            if (res.primaryNodeNewStatus === 'ARCHIVED') {
+              state.selectedNodeId = firstPeer ? firstPeer.nodeId : null;
+              if (state.selectedNodeId) {
+                await inspectSingleNode(state.selectedNodeId);
+              } else {
+                document.getElementById('inspectContentBox').style.display = 'none';
+                document.getElementById('inspectEmptyState').style.display = 'block';
+              }
+            } else {
+              await inspectSingleNode(nodeId);
+            }
+          } catch (err) {
+            showBanner('解冲突执行失败: ' + err.message, true);
+          }
+        };
+
+        document.getElementById('btnResolveSupersede').addEventListener('click', () => runStrategy('SUPERSEDE_PEER'));
+        document.getElementById('btnResolveCoexist').addEventListener('click', () => runStrategy('COEXIST_EXEMPT'));
+        document.getElementById('btnResolveArchiveCurrent').addEventListener('click', () => runStrategy('KEEP_PEER_ARCHIVE_CURRENT'));
+        document.getElementById('btnToggleEditRawResolve').addEventListener('click', () => {
+          const box = document.getElementById('editRawResolveBox');
+          box.style.display = box.style.display === 'none' ? 'block' : 'none';
+        });
+        document.getElementById('btnSubmitEditRawResolve').addEventListener('click', () => runStrategy('EDIT_RAW_AND_RECOMPILE'));
+      } catch (err) {
+        container.innerHTML = `<div class="section-box" style="color:var(--err-fg);">加载冲突上下文失败: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    async function recompileNode(nodeId, btn) {
+      const originalText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '重编中...';
+      try {
+        const res = await apiCall(`/api/v1/wiki/nodes/${nodeId}/recompile?compileImmediately=true`, {
+          method: 'POST'
+        });
+        showBanner(`节点 #${nodeId} 已重新编译，当前状态: ${res.compileStatus}`);
+        await refreshAll(true);
+        await inspectSingleNode(nodeId);
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = originalText;
+        showBanner('重新编译失败: ' + err.message, true);
       }
     }
 
@@ -980,21 +1612,34 @@
       if (!lint.issues || lint.issues.length === 0) {
         issueBox.innerHTML = '<div style="color:var(--ink-muted); font-size:12.5px;">当前可见空间无未消解健康告警。可点击「全量巡检」或「入库 v2 规范触发冲突」体验治理闭环。</div>';
       } else {
-        issueBox.innerHTML = lint.issues.map(iss => `
+        issueBox.innerHTML = lint.issues.map(iss => {
+          const isConflict = iss.issueType === 'FACT_CONTRADICTION';
+          const isStale = iss.issueType === 'UPSTREAM_STALE';
+          return `
           <div class="issue-item sev-${iss.severity}">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
               <strong style="font-size:12px;">[${escapeHtml(iss.issueTypeLabel)}] ${escapeHtml(iss.primaryNodeTitle)}</strong>
-              <button type="button" class="resolve-btn" data-id="${iss.id}" style="padding:2px 7px; font-size:11px;">消解</button>
+              <div style="display:flex; gap:4px; flex-shrink:0;">
+                ${isConflict ? `<button type="button" class="primary goto-conflict-btn" data-node="${iss.primaryNodeId}" style="padding:2px 7px; font-size:11px;">去解冲突</button>` : ''}
+                ${isStale && iss.relatedNodeId > 0 ? `<button type="button" class="accent-soft goto-conflict-btn" data-node="${iss.relatedNodeId}" style="padding:2px 7px; font-size:11px;">定位冲突源</button>` : ''}
+                ${!isConflict ? `<button type="button" class="goto-conflict-btn" data-node="${iss.primaryNodeId}" style="padding:2px 7px; font-size:11px;">查看</button>` : ''}
+                <button type="button" class="resolve-btn" data-id="${iss.id}" style="padding:2px 7px; font-size:11px;" title="仅忽略关闭该条工单">关闭工单</button>
+              </div>
             </div>
             <div style="font-size:12px; color:var(--ink-primary);">${escapeHtml(iss.detailMsg)}</div>
           </div>
-        `).join('');
+        `;
+        }).join('');
+
+        issueBox.querySelectorAll('.goto-conflict-btn').forEach(btn => {
+          btn.addEventListener('click', () => inspectSingleNode(Number(btn.dataset.node)));
+        });
 
         issueBox.querySelectorAll('.resolve-btn').forEach(btn => {
           btn.addEventListener('click', async () => {
             try {
               await apiCall(`/api/v1/wiki/lint/${btn.dataset.id}/resolve`, { method: 'POST' });
-              showBanner('已确认消解告警 #' + btn.dataset.id);
+              showBanner('已关闭告警工单 #' + btn.dataset.id);
               await loadLintAndLogs();
             } catch (e) {
               showBanner(e.message, true);
@@ -1035,9 +1680,13 @@
             compileImmediately: true
           })
         });
-        showBanner(`已入库并完成 Outbox 编译《品牌视觉规范 v2》，状态: ${res.compileStatus}，自动检出主色冲突并标记下游春季瓶标为 STALE！`);
+        state.lastInsertedNodeId = res.nodeId;
         await refreshAll(true);
+        if (res.insertionTrace) {
+          renderInsertionReceipt(res.insertionTrace);
+        }
         await inspectSingleNode(res.nodeId);
+        showBanner(`已插入并编译《品牌视觉规范 v2》，建立图谱边 ${(res.insertionTrace && res.insertionTrace.connectedEdges) ? res.insertionTrace.connectedEdges.length : 0} 条，请在下方工作台体验资产解冲突！`);
       } catch (err) {
         showBanner('入库演示失败: ' + err.message, true);
       }
@@ -1181,7 +1830,61 @@
     document.getElementById('injectV2ConflictBtn').addEventListener('click', injectBrandSpecV2Scenario);
     document.getElementById('batchActivateBtn').addEventListener('click', batchActivateChecked);
 
+    function renderPendingIngestLinks() {
+      const box = document.getElementById('pendingIngestLinksBox');
+      if (!box) return;
+      if (state.pendingInitialLinks.length === 0) {
+        box.innerHTML = '';
+        return;
+      }
+      box.innerHTML = state.pendingInitialLinks.map((item, idx) => `
+        <span class="pending-chip">
+          <span>${escapeHtml(item.linkType)} -> ${escapeHtml(item.targetLabel)}</span>
+          <button type="button" data-idx="${idx}" aria-label="移除待连边">×</button>
+        </span>
+      `).join('');
+      box.querySelectorAll('button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.pendingInitialLinks.splice(Number(btn.dataset.idx), 1);
+          renderPendingIngestLinks();
+        });
+      });
+    }
+
+    document.getElementById('ingestRawText').addEventListener('input', e => {
+      const val = e.target.value || '';
+      const slugMatches = Array.from(val.matchAll(/\[\[([a-zA-Z0-9_-]+)]]/g)).map(m => m[1]);
+      const hexMatches = Array.from(val.matchAll(/#[0-9A-Fa-f]{6}/g)).map(m => m[0].toUpperCase());
+      const hint = document.getElementById('ingestDetectedSlugsHint');
+      const parts = [];
+      if (slugMatches.length > 0) parts.push('自动解析 [[slug]] 连接: ' + [...new Set(slugMatches)].join(', '));
+      if (hexMatches.length > 0) parts.push('提取结构化色值: ' + [...new Set(hexMatches)].join(', '));
+      hint.textContent = parts.length > 0
+        ? parts.join(' ｜ ')
+        : '编译期将自动解析正文中的 [[slug]] 引用并与同类型规范比对冲突。';
+    });
+
+    document.getElementById('addPendingIngestLinkBtn').addEventListener('click', () => {
+      const sel = document.getElementById('ingestLinkTargetSelect');
+      if (!sel || !sel.value) {
+        showBanner('当前无可选的目标资产节点', true);
+        return;
+      }
+      const targetNodeId = Number(sel.value);
+      const linkType = document.getElementById('ingestLinkTypeSelect').value;
+      const relationNote = document.getElementById('ingestLinkNoteInput').value.trim();
+      const targetLabel = sel.options[sel.selectedIndex].text;
+      if (state.pendingInitialLinks.some(x => x.targetNodeId === targetNodeId && x.linkType === linkType)) {
+        showBanner('该连接已在待连列表中', true);
+        return;
+      }
+      state.pendingInitialLinks.push({ targetNodeId, linkType, relationNote, targetLabel });
+      document.getElementById('ingestLinkNoteInput').value = '';
+      renderPendingIngestLinks();
+    });
+
     document.getElementById('toggleIngestFormBtn').addEventListener('click', () => {
+      populateLinkSelects();
       document.getElementById('ingestFormBox').classList.toggle('open');
     });
     document.getElementById('cancelIngestBtn').addEventListener('click', () => {
@@ -1189,6 +1892,8 @@
     });
 
     document.getElementById('submitIngestBtn').addEventListener('click', async () => {
+      const btn = document.getElementById('submitIngestBtn');
+      btn.disabled = true;
       try {
         const res = await apiCall('/api/v1/wiki/ingest', {
           method: 'POST',
@@ -1200,15 +1905,74 @@
             sourceName: (document.getElementById('ingestSlug').value.trim() || 'doc') + '.md',
             rawText: document.getElementById('ingestRawText').value,
             idempotencyKey: 'manual-ingest-' + Date.now(),
-            compileImmediately: true
+            compileImmediately: true,
+            initialLinks: state.pendingInitialLinks.map(x => ({
+              targetNodeId: x.targetNodeId,
+              linkType: x.linkType,
+              relationNote: x.relationNote
+            }))
           })
         });
         document.getElementById('ingestFormBox').classList.remove('open');
-        showBanner(`资产《${res.slug}》入库并编译完成，状态: ${res.compileStatus}`);
+        state.pendingInitialLinks = [];
+        renderPendingIngestLinks();
+        state.lastInsertedNodeId = res.nodeId;
         await refreshAll(true);
+        if (res.insertionTrace) {
+          renderInsertionReceipt(res.insertionTrace);
+        }
         await inspectSingleNode(res.nodeId);
+        showBanner(`节点《${res.slug}》插入并连接完成，当前状态: ${res.compileStatus}`);
       } catch (err) {
         showBanner('入库失败: ' + err.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById('toggleLinkFormBtn').addEventListener('click', () => {
+      populateLinkSelects();
+      document.getElementById('linkFormBox').classList.toggle('open');
+    });
+    document.getElementById('cancelLinkBtn').addEventListener('click', () => {
+      document.getElementById('linkFormBox').classList.remove('open');
+    });
+    document.getElementById('linkSourceSelect').addEventListener('change', refreshLinkTargetOptions);
+
+    document.getElementById('submitLinkBtn').addEventListener('click', async () => {
+      const sourceId = Number(document.getElementById('linkSourceSelect').value);
+      const targetId = Number(document.getElementById('linkTargetSelect').value);
+      if (!sourceId || !targetId) {
+        showBanner('请选择源节点和目标节点', true);
+        return;
+      }
+      if (sourceId === targetId) {
+        showBanner('源节点和目标节点不能相同', true);
+        return;
+      }
+      const btn = document.getElementById('submitLinkBtn');
+      btn.disabled = true;
+      try {
+        const res = await apiCall('/api/v1/wiki/links', {
+          method: 'POST',
+          body: JSON.stringify({
+            sourceNodeId: sourceId,
+            targetNodeId: targetId,
+            linkType: document.getElementById('linkTypeSelect').value,
+            relationNote: document.getElementById('linkNoteInput').value.trim()
+          })
+        });
+        document.getElementById('linkFormBox').classList.remove('open');
+        document.getElementById('linkNoteInput').value = '';
+        showBanner(res.duplicated
+          ? `关系已存在：#${res.id} (${res.linkType})`
+          : `已写入 #${sourceId} -> #${targetId} 的 ${res.linkType} 关系边`);
+        await refreshAll(true);
+        await inspectSingleNode(sourceId);
+      } catch (err) {
+        showBanner('添加关系失败: ' + err.message, true);
+      } finally {
+        btn.disabled = false;
       }
     });
 
@@ -1217,6 +1981,187 @@
         '请结合最新星河饮品品牌视觉规范与星河漫游猫 IP 角色设定，输出一份《2026夏季极光气泡水联名海报创编Brief》，并指出当前存量素材是否存在色值冲突风险。';
     });
 
+    async function runAgentConsistencyDemo() {
+      const btn = document.getElementById('runConsistencyDemoBtn');
+      const box = document.getElementById('consistencyResultBox');
+      btn.disabled = true;
+      btn.textContent = 'Agent 调用 Wiki 与校验中...';
+      try {
+        const channels = document.getElementById('consChannelsInput').value
+          .split(/[,，]/)
+          .map(s => s.trim())
+          .filter(Boolean)
+          .slice(0, 5);
+
+        const data = await apiCall('/api/v1/wiki/agent-demo/consistency-run', {
+          method: 'POST',
+          body: JSON.stringify({
+            campaignTheme: document.getElementById('consThemeInput').value.trim(),
+            channels: channels.length > 0 ? channels : undefined,
+            strictConflictGate: document.getElementById('consStrictGateChk').checked,
+            simulateDriftAndAutoRepair: document.getElementById('consSimulateDriftChk').checked,
+            includeUnconstrainedBaseline: true,
+            commitPassedArtifacts: document.getElementById('consCommitArtifactChk').checked
+          })
+        });
+
+        box.style.display = 'grid';
+
+        const stepsHtml = (data.agentToolSteps || []).map(st => `
+          <div class="step-cell">
+            <strong>Step ${st.stepNo} · ${escapeHtml(st.stage)}</strong>
+            工具: <code class="slug-code">${escapeHtml(st.toolName)}</code> (SQL: ${st.sqlExecuted})<br/>
+            <span style="color:var(--ink-secondary);">${escapeHtml(st.detail)}</span>
+          </div>
+        `).join('');
+
+        // Case A: Blocked by unresolved asset conflict
+        if (data.gateStatus === 'BLOCKED_BY_ASSET_CONFLICT') {
+          box.innerHTML = `
+            <div class="conflict-workbench">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <strong style="font-size:14px; color:var(--err-fg);">前置一致性门禁触发阻断 (BLOCKED_BY_ASSET_CONFLICT)</strong>
+                ${data.blockingConflictNodeId ? `<button type="button" class="primary" id="jumpToBlockedConflictBtn">立即前往 #${data.blockingConflictNodeId} (${escapeHtml(data.blockingConflictSlug)}) 解冲突</button>` : ''}
+              </div>
+              <p style="margin:8px 0 0; font-size:13px;">${escapeHtml(data.blockingConflictMessage)}</p>
+            </div>
+            <div class="section-box">
+              <h4><span>Agent 调用 AssetWiki 轨迹</span></h4>
+              <div class="step-strip">${stepsHtml}</div>
+            </div>
+          `;
+          const jumpBtn = document.getElementById('jumpToBlockedConflictBtn');
+          if (jumpBtn) {
+            jumpBtn.addEventListener('click', () => inspectSingleNode(Number(data.blockingConflictNodeId)));
+          }
+          showBanner('前置门禁已拦截未消解规范冲突，防止 Agent 跨渠道产出矛盾物料', true);
+          return;
+        }
+
+        // Case B: Contract extracted & multi-channel generation verified
+        const c = data.contract;
+        const deliverablesHtml = (data.deliverables || []).map(del => {
+          const attemptsHtml = (del.attempts || []).map(att => `
+            <div style="border:1px solid ${att.passedAllAssertions ? 'var(--ok-border)' : 'var(--err-border)'}; background:${att.passedAllAssertions ? '#F8FCFA' : '#FFF8F9'}; border-radius:6px; padding:10px 12px; margin-top:8px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+                <strong style="font-size:12.5px;">
+                  Attempt #${att.attemptNo}
+                  ${att.simulatedDriftInjected ? ' (模拟无护栏幻觉漂移草稿)' : (att.attemptNo > 1 ? ' (接收违约账单后自动纠偏重写)' : ' (受控契约首轮生成)')}
+                </strong>
+                <span class="badge ${att.passedAllAssertions ? 'verified' : 'conflict'}">
+                  ${att.passedAllAssertions ? '4/4 红线断言全部通过' : '一致性护栏拦截打回'}
+                </span>
+              </div>
+              <table class="data-table" style="margin-bottom:8px;">
+                <thead><tr><th>校验规则</th><th>结果</th><th>契约期望值</th><th>实际检测值</th><th>诊断说明</th></tr></thead>
+                <tbody>
+                  ${(att.assertions || []).map(ar => `
+                    <tr>
+                      <td><strong>${escapeHtml(ar.ruleName)}</strong></td>
+                      <td><span class="badge ${ar.passed ? 'verified' : 'conflict'}">${ar.passed ? 'PASS' : 'FAIL'}</span></td>
+                      <td><code class="slug-code">${escapeHtml(ar.expectedConstraint)}</code></td>
+                      <td><code class="slug-code">${escapeHtml(ar.actualObserved)}</code></td>
+                      <td>${escapeHtml(ar.diagnostic)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+              <pre class="md-block" style="max-height:180px;">${escapeHtml(att.briefMarkdown)}</pre>
+            </div>
+          `).join('');
+
+          return `
+            <div class="section-box">
+              <h4>
+                <span>触点物料：${escapeHtml(del.channelName)}</span>
+                <span style="display:flex; gap:6px; align-items:center;">
+                  ${del.autoRepairedByGuardrail ? '<span class="badge new-tag">经历 1 次漂移拦截并自动自愈</span>' : ''}
+                  ${del.committedArtifactSlug ? `<span class="badge verified">已写回: ${escapeHtml(del.committedArtifactSlug)}</span>` : ''}
+                  <span class="badge ${del.finalConsistent ? 'verified' : 'conflict'}">
+                    ${del.finalConsistent ? '跨触点一致性认证通过' : '存在未修复违约'}
+                  </span>
+                </span>
+              </h4>
+              ${attemptsHtml}
+            </div>
+          `;
+        }).join('');
+
+        const baselineHtml = (data.unconstrainedBaseline || []).map(b => `
+          <div class="diff-card" style="border-color:var(--err-border); background:#FFFBFB;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+              <strong style="font-size:12.5px;">[无约束对照组] ${escapeHtml(b.channelName)}</strong>
+              <span class="badge conflict">漂移色 <span class="color-dot" style="background:${escapeHtml(b.driftedColorHex)}"></span> ${escapeHtml(b.driftedColorHex)}</span>
+            </div>
+            <div style="font-size:12px; color:var(--ink-secondary); margin-bottom:6px;">${escapeHtml(b.briefExcerpt)}</div>
+            <div style="font-size:11.5px; color:var(--err-fg);">
+              ${(b.violatedConstraints || []).map(v => `• ${escapeHtml(v)}`).join('<br/>')}
+            </div>
+          </div>
+        `).join('');
+
+        box.innerHTML = `
+          <div class="op-receipt resolved" style="margin-bottom:0;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <strong style="font-size:14px; color:var(--ok-fg);">
+                多触点一致性对比：AssetWiki 约束组 ${data.constrainedConsistencyScorePct}% 合规 vs 无约束裸跑组 ${data.unconstrainedConsistencyScorePct}% 合规
+              </strong>
+              <span class="badge verified">引擎: ${escapeHtml(data.providerUsed)}</span>
+            </div>
+            <div class="step-strip">${stepsHtml}</div>
+          </div>
+
+          <div class="section-box">
+            <h4>
+              <span>从 AssetWiki 渐进提取并全局锁定的强约束契约 (AssetConstraintContract)</span>
+              <span class="badge verified">权威源: ${escapeHtml(c.authorityBrandSlug)} (v${c.authorityBrandVersion})</span>
+            </h4>
+            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap:8px; font-size:12.5px;">
+              <div class="step-cell">
+                <strong>唯一生效标准色</strong>
+                <span class="color-dot" style="background:${escapeHtml(c.requiredPrimaryColorHex)}"></span>
+                <code class="slug-code">${escapeHtml(c.requiredPrimaryColorHex)}</code>
+              </div>
+              <div class="step-cell">
+                <strong>拉黑禁用色（含已替代旧版色）</strong>
+                <code class="slug-code">${escapeHtml((c.forbiddenColors || []).join(', '))}</code>
+              </div>
+              <div class="step-cell">
+                <strong>锁定版式与留白红线</strong>
+                字体: <code class="slug-code">${escapeHtml(c.requiredTypography)}</code> ｜ 留白 &gt;= <b>${c.minWhitespacePct}%</b>
+              </div>
+              <div class="step-cell">
+                <strong>IP 角色正负向边界 (${escapeHtml(c.characterSlug || '无')})</strong>
+                必含: ${escapeHtml((c.requiredCharacterAnchors || []).join('、'))}<br/>
+                严禁: <span style="color:var(--err-fg);">${escapeHtml((c.forbiddenElements || []).join('、'))}</span>
+              </div>
+            </div>
+          </div>
+
+          ${deliverablesHtml}
+
+          <div class="section-box">
+            <h4>
+              <span>对照实验：未接入 AssetWiki 时的裸跑 Agent 跨触点漂移样本</span>
+              <span class="badge conflict">跨渠道视觉割裂 (${data.unconstrainedConsistencyScorePct}% 合规)</span>
+            </h4>
+            <div class="diff-grid">${baselineHtml}</div>
+          </div>
+        `;
+
+        if (document.getElementById('consCommitArtifactChk').checked) {
+          await refreshAll(true);
+        }
+        showBanner(`Agent 多触点一致性闭环完成：合规率 ${data.constrainedConsistencyScorePct}%（对照组 ${data.unconstrainedConsistencyScorePct}%）`);
+      } catch (err) {
+        showBanner('一致性演示执行失败: ' + err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '运行 Agent 一致性约束闭环';
+      }
+    }
+
+    document.getElementById('runConsistencyDemoBtn').addEventListener('click', runAgentConsistencyDemo);
     document.getElementById('runAgentQueryBtn').addEventListener('click', runProgressiveAgentQuery);
 
     document.getElementById('runLintScanBtn').addEventListener('click', async () => {
@@ -1233,7 +2178,20 @@
     const mcpPayloads = {
       'tools/list': { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
       'discover': { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'wiki_discover_tree', arguments: { limit: 50, bypassCache: false } } },
-      'lint': { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'wiki_run_lint', arguments: {} } }
+      'lint': { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'wiki_run_lint', arguments: {} } },
+      'consistency': {
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: {
+          name: 'wiki_agent_consistency_run',
+          arguments: {
+            campaignTheme: '2026夏季星河极光气泡水全渠道联名宣发',
+            strictConflictGate: true,
+            simulateDriftAndAutoRepair: true
+          }
+        }
+      }
     };
     document.getElementById('mcpPayloadInput').value = JSON.stringify(mcpPayloads['tools/list'], null, 2);
     document.querySelectorAll('.mcp-preset').forEach(btn => {

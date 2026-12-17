@@ -12,6 +12,8 @@
 - **可插拔 LLM Provider（一期支持 DeepSeek）**：
   - `DeepSeekLlmProvider`：固定 `Schema` 系统提示词前缀以亲和 DeepSeek Prompt Cache，内置 HTTPS SSRF 防护、显式连接/读超时与指数退避抖动重试；
   - `DeterministicLlmProvider`：未配置 `DEEPSEEK_API_KEY` 时自动无缝回退，离线即可完整演示色值提取、双向建边、新旧规范冲突拦截与产物复利回写。
+- **品牌鉴定式召回（P1）**：`POST /api/v1/wiki/brands/identify` 先用品牌别名/字面通道解析指称，命中后返回品牌卡与 `asset://brand/{nodeId}` scope；`POST /api/v1/wiki/assets/search` 在该 scope 内按 `tokenBudget` 检索。无法唯一确定时返回候选或弃权，避免把整棵品牌目录注入模型上下文。
+- **手动重编与关系维护**：节点详情提供 `POST /api/v1/wiki/nodes/{id}/recompile` 入口，复用最新 raw 重新走 Outbox 编译；左侧 Index 可手动添加 `REFERENCES / DERIVED_FROM / CONTRADICTS / SUPERSEDES` 关系边，节点详情按出度、入度分开展示。手动边不触发编译状态机，且重编时保留。
 - **严格遵循后端规范红线**：
   - 零业务 JSON 列、主表与大文本物理拆表、无物理外键、`UNION` 替代 `OR` 保索引；
   - 事务内零远程调用：入库写本地 `outbox_event` 后立即提交，在事务外调用 DeepSeek 编译，再以 `version` 乐观锁短事务落库并在 `afterCommit` 失效缓存；
@@ -48,9 +50,21 @@ DEEPSEEK_API_KEY="sk-your-key" mvn spring-boot:run
 
 启动后浏览器访问：`http://127.0.0.1:18080`
 
+### 外部 Agent 加载 LLM Wiki 示例
+
+`examples/agent-load-wiki/agent.py` 演示一个外部 Agent 如何通过 MCP（默认）或 REST，按 `L0 -> L1 -> L2` 渐进加载 Wiki，并在预算内只注入命中节点：
+
+```bash
+python3 examples/agent-load-wiki/agent.py \
+  --question "春季主力瓶标应该使用什么主色？"
+```
+
+脚本会输出候选节点、各层 token 消耗、冲突/陈旧告警和实际注入的上下文；加 `--llm` 可在设置 `DEEPSEEK_API_KEY` 后调用 DeepSeek 生成回答。完整参数、REST 调用方式和示例输出见 [`examples/agent-load-wiki/README.md`](examples/agent-load-wiki/README.md)。
+
 ## 3. 控制台 3 分钟走查剧本
 
 1. **权限树隔离验证**：在顶部切换「星河品牌主理人」与「外包视觉设计师」，观察左侧可见子树从全空间（含内部绝密配方）收敛至 `/外部联名与视觉素材库/`。
 2. **入库预编译与冲突拦截**：切回主理人，点击左侧 **「一键演示：入库 v2 规范触发冲突」**，系统自动编译出极光薄荷绿 `#00C896`，检出与 v1 深海星蓝 `#0044CC` 的事实冲突（`CONTRADICTS`），并将下游《春季主力瓶标素材包》自动标为 `STALE`（上游变更待重编）。
-3. **渐进检索与产物复利回写**：切到中间「Agent 渐进推理与产物回写」页签，点击执行，查看 `L0 -> L1 -> L2` Token 节省比例账单及自动回写至资产树的 `AGENT_ARTIFACT` 节点。
-4. **MCP 工具协议验证**：切到「MCP 工具协议调试 (`/mcp`)」页签，一键发送 `tools/list` 与 `tools/call` 请求。
+3. **重编与关系维护**：点击任意节点，在详情头部点 **「重新编译」** 复用最新 raw 重走 Outbox；在左侧 **「+ 添加关系边」** 选择 source、target 与关系类型，写入后详情页会分别显示该节点的出度和入度关系。手动边不会触发编译状态机。
+4. **渐进检索与产物复利回写**：切到中间「Agent 渐进推理与产物回写」页签，点击执行，查看 `L0 -> L1 -> L2` Token 节省比例账单及自动回写至资产树的 `AGENT_ARTIFACT` 节点。
+5. **MCP 工具协议验证**：切到「MCP 工具协议调试 (`/mcp`)」页签，一键发送 `tools/list` 与 `tools/call` 请求。

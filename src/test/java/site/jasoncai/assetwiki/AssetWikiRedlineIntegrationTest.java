@@ -20,13 +20,17 @@ import site.jasoncai.assetwiki.domain.AssetNodeEntity;
 import site.jasoncai.assetwiki.domain.AssetType;
 import site.jasoncai.assetwiki.domain.CompileStatus;
 import site.jasoncai.assetwiki.domain.PermBit;
+import site.jasoncai.assetwiki.dto.AgentConsistencyDtos;
 import site.jasoncai.assetwiki.dto.WikiDtos;
 import site.jasoncai.assetwiki.llm.DeepSeekLlmProvider;
 import site.jasoncai.assetwiki.mapper.AssetAclMapper;
 import site.jasoncai.assetwiki.mapper.AssetNodeMapper;
+import site.jasoncai.assetwiki.service.AgentConsistencyDemoService;
+import site.jasoncai.assetwiki.service.AssetConflictService;
 import site.jasoncai.assetwiki.service.L0CatalogCache;
 import site.jasoncai.assetwiki.service.OutboxCompileService;
 import site.jasoncai.assetwiki.service.ProgressiveWikiService;
+import site.jasoncai.assetwiki.service.WikiLinkService;
 import site.jasoncai.assetwiki.service.WikiLintService;
 
 import java.util.ArrayList;
@@ -68,6 +72,12 @@ class AssetWikiRedlineIntegrationTest {
     private ProgressiveWikiService progressiveWikiService;
     @Autowired
     private WikiLintService wikiLintService;
+    @Autowired
+    private WikiLinkService wikiLinkService;
+    @Autowired
+    private AssetConflictService assetConflictService;
+    @Autowired
+    private AgentConsistencyDemoService agentConsistencyDemoService;
     @Autowired
     private L0CatalogCache l0CatalogCache;
     @Autowired
@@ -332,6 +342,328 @@ class AssetWikiRedlineIntegrationTest {
         BizException ssrfEx = assertThrows(BizException.class, () ->
                 deepSeekLlmProvider.updateRuntimeCredentials("https://169.254.169.254/v1", "sk-test", "deepseek-chat"));
         assertEquals(ErrorCode.BAD_REQUEST, ssrfEx.getErrorCode());
+    }
+
+    @Test
+    void shouldCreateManualLinkOnceAndExposeItFromBothEnds() {
+        PrincipalContext.set(PrincipalContext.resolvePreset("lovart-owner"));
+        try {
+            WikiDtos.IngestAssetResponse left = outboxCompileService.ingestAndOptionallyCompile(
+                    new WikiDtos.IngestAssetRequest(
+                            publicSpaceId, "manual-left", "Manual Left", AssetType.MATERIAL.getCode(),
+                            "manual-left.md", "# Manual Left\n左侧资产。", "idem-manual-left",
+                            "deterministic", true
+                    )
+            );
+            WikiDtos.IngestAssetResponse right = outboxCompileService.ingestAndOptionallyCompile(
+                    new WikiDtos.IngestAssetRequest(
+                            publicSpaceId, "manual-right", "Manual Right", AssetType.MATERIAL.getCode(),
+                            "manual-right.md", "# Manual Right\n右侧资产。", "idem-manual-right",
+                            "deterministic", true
+                    )
+            );
+
+            WikiDtos.CreateLinkRequest request = new WikiDtos.CreateLinkRequest(
+                    left.nodeId(), right.nodeId(), "REFERENCES", "人工补充引用");
+            WikiDtos.CreateLinkResponse first = wikiLinkService.createLink(request);
+            assertFalse(first.duplicated());
+            assertEquals("REFERENCES", first.linkType());
+
+            WikiDtos.CreateLinkResponse second = wikiLinkService.createLink(request);
+            assertTrue(second.duplicated());
+            assertEquals(first.id(), second.id());
+
+            WikiDtos.ExecuteNodeResponse leftDetail = progressiveWikiService.executeReadNode(left.nodeId(), false);
+            assertTrue(leftDetail.links().stream().anyMatch(l ->
+                    l.id() == first.id() && l.sourceNodeId() == left.nodeId() && l.targetNodeId() == right.nodeId()));
+
+            WikiDtos.ExecuteNodeResponse rightDetail = progressiveWikiService.executeReadNode(right.nodeId(), false);
+            assertTrue(rightDetail.links().stream().anyMatch(l ->
+                    l.id() == first.id() && l.sourceNodeId() == left.nodeId() && l.targetNodeId() == right.nodeId()));
+        } finally {
+            PrincipalContext.clear();
+        }
+    }
+
+    @Test
+    void shouldRecompileWithExistingRawAndPreserveManualEdge() {
+        PrincipalContext.set(PrincipalContext.resolvePreset("lovart-owner"));
+        try {
+            WikiDtos.IngestAssetResponse source = outboxCompileService.ingestAndOptionallyCompile(
+                    new WikiDtos.IngestAssetRequest(
+                            publicSpaceId, "recompile-source", "Recompile Source", AssetType.MATERIAL.getCode(),
+                            "recompile-source.md", "# Source\n需要重编的原文。", "idem-recompile-source",
+                            "deterministic", true
+                    )
+            );
+            WikiDtos.IngestAssetResponse target = outboxCompileService.ingestAndOptionallyCompile(
+                    new WikiDtos.IngestAssetRequest(
+                            publicSpaceId, "recompile-target", "Recompile Target", AssetType.MATERIAL.getCode(),
+                            "recompile-target.md", "# Target\n被引用资产。", "idem-recompile-target",
+                            "deterministic", true
+                    )
+            );
+
+            WikiDtos.CreateLinkResponse manualLink = wikiLinkService.createLink(
+                    new WikiDtos.CreateLinkRequest(source.nodeId(), target.nodeId(), "REFERENCES", "重编后仍需保留"));
+            Integer rawCountBefore = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM asset_raw_source WHERE target_node_id = ?", Integer.class, source.nodeId());
+
+            WikiDtos.RecompileNodeResponse recompiled = outboxCompileService.recompileNode(source.nodeId(), true);
+            assertEquals("ACTIVE_VERIFIED", recompiled.compileStatus());
+            assertEquals(rawCountBefore, jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM asset_raw_source WHERE target_node_id = ?", Integer.class, source.nodeId()));
+
+            WikiDtos.ExecuteNodeResponse detail = progressiveWikiService.executeReadNode(source.nodeId(), false);
+            assertTrue(detail.links().stream().anyMatch(l -> l.id() == manualLink.id()),
+                    "手动关系边必须跨重编保留");
+
+            BizException spaceError = assertThrows(BizException.class, () ->
+                    outboxCompileService.recompileNode(rootSpaceId, true));
+            assertEquals(ErrorCode.BAD_REQUEST, spaceError.getErrorCode());
+        } finally {
+            PrincipalContext.clear();
+        }
+    }
+
+    @Test
+    void shouldReturnInsertionAndConnectionTraceWithManualAndCompilerEdges() {
+        PrincipalContext.set(PrincipalContext.resolvePreset("lovart-owner"));
+        try {
+            WikiDtos.IngestAssetResponse spec = outboxCompileService.ingestAndOptionallyCompile(
+                    new WikiDtos.IngestAssetRequest(
+                            publicSpaceId, "base-spec", "Base Spec", AssetType.BRAND_SPEC.getCode(),
+                            "base.md", "# Base Spec\n主色 #0044CC", "idem-base-spec", "deterministic", true
+                    )
+            );
+            WikiDtos.IngestAssetResponse role = outboxCompileService.ingestAndOptionallyCompile(
+                    new WikiDtos.IngestAssetRequest(
+                            publicSpaceId, "cat-ip", "Cat IP", AssetType.CHARACTER.getCode(),
+                            "cat.md", "# Cat IP\n角色资产", "idem-cat-ip", "deterministic", true
+                    )
+            );
+
+            // 插入新节点时既包含正文 [[base-spec]] 编译引用，又显式传入 initialLinks -> cat-ip
+            WikiDtos.IngestAssetResponse poster = outboxCompileService.ingestAndOptionallyCompile(
+                    new WikiDtos.IngestAssetRequest(
+                            publicSpaceId,
+                            "summer-poster",
+                            "Summer Poster",
+                            AssetType.MATERIAL.getCode(),
+                            "poster.md",
+                            "# Summer Poster\n遵循 [[base-spec]] 规范制作。",
+                            "idem-summer-poster",
+                            "deterministic",
+                            true,
+                            List.of(new WikiDtos.InitialLinkDraft(role.nodeId(), "DERIVED_FROM", "插入时显式关联IP角色"))
+                    )
+            );
+
+            assertNotNull(poster.insertionTrace());
+            assertEquals("CREATED_NEW_NODE", poster.insertionTrace().operationMode());
+            assertEquals(publicSpaceId, poster.insertionTrace().parentId());
+            assertEquals(2, poster.insertionTrace().connectedEdges().size());
+            assertTrue(poster.insertionTrace().connectedEdges().stream().anyMatch(e ->
+                    e.peerNodeId() == spec.nodeId() && "COMPILER_PARSED".equals(e.origin()) && "REFERENCES".equals(e.linkType())));
+            assertTrue(poster.insertionTrace().connectedEdges().stream().anyMatch(e ->
+                    e.peerNodeId() == role.nodeId() && "USER_DECLARED".equals(e.origin()) && "DERIVED_FROM".equals(e.linkType())));
+        } finally {
+            PrincipalContext.clear();
+        }
+    }
+
+    @Test
+    void shouldResolveConflictViaSupersedeAndHealDownstreamWithoutRegressingOnRecompile() {
+        PrincipalContext.set(PrincipalContext.resolvePreset("lovart-owner"));
+        try {
+            WikiDtos.IngestAssetResponse v1 = outboxCompileService.ingestAndOptionallyCompile(
+                    new WikiDtos.IngestAssetRequest(
+                            coreSecretSpaceId, "spec-v1", "Spec v1", AssetType.BRAND_SPEC.getCode(),
+                            "v1.md", "主色 #0044CC 深海蓝。", "idem-c-v1", "deterministic", true
+                    )
+            );
+            WikiDtos.IngestAssetResponse pack = outboxCompileService.ingestAndOptionallyCompile(
+                    new WikiDtos.IngestAssetRequest(
+                            publicSpaceId, "pack-mat", "Pack Material", AssetType.MATERIAL.getCode(),
+                            "pack.md", "包装采用 [[spec-v1]] 标准。", "idem-c-pack", "deterministic", true
+                    )
+            );
+            WikiDtos.IngestAssetResponse v2 = outboxCompileService.ingestAndOptionallyCompile(
+                    new WikiDtos.IngestAssetRequest(
+                            coreSecretSpaceId, "spec-v2", "Spec v2", AssetType.BRAND_SPEC.getCode(),
+                            "v2.md", "升级主色 #00C896 极光绿。", "idem-c-v2", "deterministic", true
+                    )
+            );
+
+            assertEquals("CONFLICT_DETECTED", v2.compileStatus());
+            assertNotNull(v2.insertionTrace());
+            assertEquals(1, v2.insertionTrace().cascadedNodes().size());
+            assertEquals(pack.nodeId(), v2.insertionTrace().cascadedNodes().getFirst().nodeId());
+
+            WikiDtos.ConflictContextResponse ctx = assetConflictService.getConflictContext(v2.nodeId());
+            assertEquals(1, ctx.conflictingPeers().size());
+            assertEquals(v1.nodeId(), ctx.conflictingPeers().getFirst().nodeId());
+            assertTrue(ctx.impactedDownstreamNodes().stream().anyMatch(d -> d.nodeId() == pack.nodeId()));
+
+            // 执行策略 1：采纳 v2 替代 v1，并同步迁移和恢复下游陈旧节点
+            WikiDtos.ResolveConflictResponse resolved = assetConflictService.resolveConflict(
+                    v2.nodeId(),
+                    new WikiDtos.ResolveConflictRequest(
+                            "SUPERSEDE_PEER",
+                            v1.nodeId(),
+                            ctx.currentNode().version(),
+                            true,
+                            "正式启用夏季极光绿规范",
+                            null
+                    )
+            );
+            assertEquals("ACTIVE_VERIFIED", resolved.primaryNodeNewStatus());
+            assertEquals(1, resolved.healedDownstreamNodes().size());
+
+            // 验证下游 pack-mat 已恢复为 ACTIVE_VERIFIED 且引用已迁移至 spec-v2
+            WikiDtos.ExecuteNodeResponse packDetail = progressiveWikiService.executeReadNode(pack.nodeId(), false);
+            assertEquals("ACTIVE_VERIFIED", packDetail.compileStatus());
+            assertTrue(packDetail.links().stream().anyMatch(l ->
+                    l.targetNodeId() == v2.nodeId() && "REFERENCES".equals(l.linkType())));
+
+            // 验证未消解冲突与陈旧工单均已清零
+            WikiDtos.LintReportResponse lintAfter = wikiLintService.listOpenIssues();
+            assertEquals(0, lintAfter.contradictionCount());
+            assertEquals(0, lintAfter.staleCount());
+
+            // 关键不变式验证：解冲突建立 SUPERSEDES 之后再次重编译 v2，不应因旧版 v1 再次触发假冲突
+            WikiDtos.RecompileNodeResponse recompiledV2 = outboxCompileService.recompileNode(v2.nodeId(), true);
+            assertEquals("ACTIVE_VERIFIED", recompiledV2.compileStatus());
+        } finally {
+            PrincipalContext.clear();
+        }
+    }
+
+    @Test
+    void shouldResolveConflictByArchivingRejectedDraftWithoutLeavingBrokenLinks() {
+        PrincipalContext.set(PrincipalContext.resolvePreset("lovart-owner"));
+        try {
+            outboxCompileService.ingestAndOptionallyCompile(
+                    new WikiDtos.IngestAssetRequest(
+                            coreSecretSpaceId, "keep-v1", "Keep v1", AssetType.BRAND_SPEC.getCode(),
+                            "kv1.md", "标准色 #0044CC。", "idem-kv1", "deterministic", true
+                    )
+            );
+            WikiDtos.IngestAssetResponse downstream = outboxCompileService.ingestAndOptionallyCompile(
+                    new WikiDtos.IngestAssetRequest(
+                            publicSpaceId, "kv1-poster", "Poster", AssetType.MATERIAL.getCode(),
+                            "kp.md", "依赖 [[keep-v1]]。", "idem-kp", "deterministic", true
+                    )
+            );
+            WikiDtos.IngestAssetResponse wrongDraft = outboxCompileService.ingestAndOptionallyCompile(
+                    new WikiDtos.IngestAssetRequest(
+                            coreSecretSpaceId, "wrong-v2", "Wrong Draft v2", AssetType.BRAND_SPEC.getCode(),
+                            "wv2.md", "误传色值 #FF0055。", "idem-wv2", "deterministic", true
+                    )
+            );
+            assertEquals("CONFLICT_DETECTED", wrongDraft.compileStatus());
+
+            WikiDtos.ResolveConflictResponse archived = assetConflictService.resolveConflict(
+                    wrongDraft.nodeId(),
+                    new WikiDtos.ResolveConflictRequest(
+                            "KEEP_PEER_ARCHIVE_CURRENT", null, null, true, "误传草稿驳回归档", null
+                    )
+            );
+            assertEquals("ARCHIVED", archived.primaryNodeNewStatus());
+
+            // 验证下游已恢复为 ACTIVE_VERIFIED，且全量 Lint 巡检无任何残留断链
+            assertEquals(CompileStatus.ACTIVE_VERIFIED.getCode(),
+                    assetNodeMapper.selectById(100L, downstream.nodeId()).getCompileStatus());
+            WikiDtos.LintReportResponse fullLint = wikiLintService.runFullLintScan();
+            assertEquals(0, fullLint.brokenLinkCount());
+            assertEquals(0, fullLint.contradictionCount());
+        } finally {
+            PrincipalContext.clear();
+        }
+    }
+
+    @Test
+    void shouldBlockAgentOnConflictThenEnforce100PercentCrossChannelConsistencyWithDriftAutoRepair() {
+        PrincipalContext.set(PrincipalContext.resolvePreset("lovart-owner"));
+        try {
+            WikiDtos.IngestAssetResponse v1 = outboxCompileService.ingestAndOptionallyCompile(
+                    new WikiDtos.IngestAssetRequest(
+                            coreSecretSpaceId, "cons-v1", "星河规范 v1", AssetType.BRAND_SPEC.getCode(),
+                            "cv1.md", "标准色 #0044CC，标题使用思源黑体 Bold，留白比例 28%。", "idem-cons-v1", "deterministic", true
+                    )
+            );
+            outboxCompileService.ingestAndOptionallyCompile(
+                    new WikiDtos.IngestAssetRequest(
+                            publicSpaceId, "cons-cat", "星河漫游猫", AssetType.CHARACTER.getCode(),
+                            "ccat.md", "佩戴透明宇航头盔的星河漫游猫，禁止机甲武器与凶狠表情。", "idem-cons-cat", "deterministic", true
+                    )
+            );
+            WikiDtos.IngestAssetResponse v2 = outboxCompileService.ingestAndOptionallyCompile(
+                    new WikiDtos.IngestAssetRequest(
+                            coreSecretSpaceId, "cons-v2", "星河规范 v2", AssetType.BRAND_SPEC.getCode(),
+                            "cv2.md", "升级主色 #00C896，标题使用思源黑体 Bold，留白比例 28%。", "idem-cons-v2", "deterministic", true
+                    )
+            );
+
+            // 1. 存在未解冲突时，Agent 一致性前置门禁必须阻断盲目生成
+            AgentConsistencyDtos.ConsistencyDemoResponse blocked = agentConsistencyDemoService.runConsistencyDemo(
+                    new AgentConsistencyDtos.ConsistencyDemoRequest(
+                            "夏季气泡水宣发",
+                            List.of("电商首图", "瓶标贴纸", "线下灯箱"),
+                            true,
+                            true,
+                            true,
+                            false,
+                            "deterministic"
+                    )
+            );
+            assertEquals("BLOCKED_BY_ASSET_CONFLICT", blocked.gateStatus());
+            assertEquals(v2.nodeId(), blocked.blockingConflictNodeId());
+
+            // 2. 执行解冲突（采纳 v2 #00C896 替代 v1 #0044CC）
+            assetConflictService.resolveConflict(
+                    v2.nodeId(),
+                    new WikiDtos.ResolveConflictRequest(
+                            "SUPERSEDE_PEER", v1.nodeId(), null, true, "启用 v2 极光绿", null
+                    )
+            );
+
+            // 3. 再次运行多触点 Agent 生成（开启第 2 触点漂移注入 + 自动纠偏 + 产物回写）
+            AgentConsistencyDtos.ConsistencyDemoResponse passed = agentConsistencyDemoService.runConsistencyDemo(
+                    new AgentConsistencyDtos.ConsistencyDemoRequest(
+                            "夏季气泡水宣发",
+                            List.of("电商首图", "瓶标贴纸", "线下灯箱"),
+                            true,
+                            true,
+                            true,
+                            true,
+                            "deterministic"
+                    )
+            );
+
+            assertEquals("PASSED_ALL_CONSISTENT", passed.gateStatus());
+            assertEquals("#00C896", passed.contract().requiredPrimaryColorHex());
+            assertTrue(passed.contract().forbiddenColors().contains("#0044CC"),
+                    "已被 SUPERSEDES 替代的旧版色值 #0044CC 必须进入禁用表防止回潮");
+            assertEquals(100, passed.constrainedConsistencyScorePct());
+            assertTrue(passed.constrainedConsistencyScorePct() > passed.unconstrainedConsistencyScorePct());
+
+            // 验证第 2 个触点首轮漂移被拦截（Attempt #1 FAIL），并在第 2 轮自动纠偏通过（Attempt #2 PASS）
+            AgentConsistencyDtos.ChannelDeliverableResult ch2 = passed.deliverables().get(1);
+            assertTrue(ch2.finalConsistent());
+            assertTrue(ch2.autoRepairedByGuardrail());
+            assertEquals(2, ch2.attemptCount());
+            assertFalse(ch2.attempts().get(0).passedAllAssertions());
+            assertTrue(ch2.attempts().get(1).passedAllAssertions());
+
+            // 验证 3 个触点最终主色全部锁定为 #00C896 且均已写回资产树
+            for (AgentConsistencyDtos.ChannelDeliverableResult d : passed.deliverables()) {
+                assertEquals("#00C896", d.attempts().getLast().appliedColorHex());
+                assertNotNull(d.committedArtifactNodeId());
+            }
+        } finally {
+            PrincipalContext.clear();
+        }
     }
 
     private AssetNodeEntity insertSpace(long tenantId, long parentId, String parentPath, int depth, String slug, String title) {

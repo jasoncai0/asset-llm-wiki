@@ -2,28 +2,53 @@ package site.jasoncai.assetwiki.domain;
 
 import java.time.LocalDateTime;
 
-/** 对应 asset_node：资产树主表，materialized_path 表示物化路径（如 /1/2/），slug 在租户内唯一。 */
+/**
+ * 对应 asset_node：资产树主表（L0）。
+ * 节点通过 parent_id + materialized_path 组成树，slug 在租户内唯一；
+ * 大文本不放在本表，分别落到 asset_node_content 与 asset_raw_source。
+ */
 public class AssetNodeEntity {
+    /** 节点主键，自增。 */
     private Long id;
+    /** 租户ID；所有查询必须带租户隔离。 */
     private Long tenantId;
+    /** 父节点ID，0=根节点；与 materializedPath 同源。 */
     private Long parentId;
+    /** 物化路径，如 /1/2/45/；用于子树前缀查询和权限继承。 */
     private String materializedPath;
+    /** 树深度，根节点为 0。 */
     private Integer depth;
+    /** 资产类型，取值见 {@link AssetType}：1=SPACE，2=BRAND_SPEC，3=CHARACTER，4=PRODUCT，5=MATERIAL，6=WIKI_CONCEPT，7=AGENT_ARTIFACT。 */
     private Integer assetType;
+    /** 编译状态，取值见 {@link CompileStatus}：1=待编译，2=已编译验证，3=上游变更待重编，4=检测到事实冲突。 */
     private Integer compileStatus;
+    /** 租户内稳定唯一标识；用于入库幂等、人工引用和 [[slug]]，不含路径。 */
     private String slug;
+    /** 资产展示标题。 */
     private String title;
+    /** L0 目录摘要，发现层只读此字段，最长512字符。 */
     private String l0Summary;
+    /** 从原文提取的主色十六进制，如 #0044CC；无则为空，用于同类型品牌规范的主色冲突判定。 */
     private String primaryColorHex;
+    /** 最新原始资料ID（asset_raw_source.id）；0=无原文，目录或纯产物。 */
     private Long latestRawId;
+    /** L0 摘要预估 token 数。 */
     private Integer tokenEstimateL0;
+    /** L1 大纲预估 token 数。 */
     private Integer tokenEstimateL1;
+    /** L2 编译全文预估 token 数。 */
     private Integer tokenEstimateL2;
+    /** 乐观锁版本号；更新时 WHERE version=?，成功后 +1。 */
     private Integer version;
+    /** 软删除时间：0=有效，>0=删除时刻（epoch millis）；参与唯一键。 */
     private Long deletedAt;
+    /** 创建者：system/compiler:&lt;provider&gt;/user:&lt;principal&gt;。 */
     private String createdBy;
+    /** 最后更新者：system/compiler:&lt;provider&gt;/user:&lt;principal&gt;。 */
     private String updatedBy;
+    /** UTC 创建时间。 */
     private LocalDateTime createdAt;
+    /** UTC 最后更新时间，更新时自动刷新。 */
     private LocalDateTime updatedAt;
 
     public Long getId() { return id; }

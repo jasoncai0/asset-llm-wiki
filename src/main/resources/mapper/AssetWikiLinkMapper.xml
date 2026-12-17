@@ -8,14 +8,37 @@
         relation_note, deleted_at, created_by, created_at
     </sql>
 
-    <!-- 重编译时先软删该 source 的所有出边，再批量重建 -->
-    <update id="softDeleteOutgoingBySource">
+    <!-- 重编译只软删编译器创建的出边；created_by=user:* 的手动关系保留 -->
+    <update id="softDeleteCompilerOutgoingBySource">
         UPDATE asset_wiki_link
         SET deleted_at = #{deletedAt}
         WHERE tenant_id = #{tenantId}
           AND deleted_at = 0
           AND source_node_id = #{sourceNodeId}
+          AND created_by LIKE 'compiler:%'
     </update>
+
+    <!-- 手动添加单条边；唯一键冲突时忽略，调用方随后按自然键回查 -->
+    <insert id="insertIgnoreLink" useGeneratedKeys="true" keyProperty="id">
+        INSERT IGNORE INTO asset_wiki_link (
+            tenant_id, source_node_id, target_node_id, link_type,
+            relation_note, deleted_at, created_by
+        ) VALUES (
+            #{tenantId}, #{sourceNodeId}, #{targetNodeId}, #{linkType},
+            #{relationNote}, 0, #{createdBy}
+        )
+    </insert>
+
+    <select id="selectActiveBySourceTargetType" resultType="site.jasoncai.assetwiki.domain.AssetWikiLinkEntity">
+        SELECT <include refid="LinkColumns"/>
+        FROM asset_wiki_link
+        WHERE tenant_id = #{tenantId}
+          AND deleted_at = 0
+          AND source_node_id = #{sourceNodeId}
+          AND target_node_id = #{targetNodeId}
+          AND link_type = #{linkType}
+        LIMIT 1
+    </select>
 
     <!-- INSERT IGNORE 依赖唯一键 (tenant_id, source, target, link_type, deleted_at) 去重 -->
     <insert id="batchInsertLinks">
@@ -74,6 +97,26 @@
           AND deleted_at = 0
           AND id &gt; #{afterId}
         ORDER BY id ASC
+        LIMIT #{limit}
+    </select>
+
+    <update id="softDeleteByIds">
+        UPDATE asset_wiki_link
+        SET deleted_at = #{deletedAt}
+        WHERE tenant_id = #{tenantId}
+          AND deleted_at = 0
+          AND id IN
+          <foreach collection="ids" item="id" open="(" separator="," close=")">
+              #{id}
+          </foreach>
+    </update>
+
+    <select id="selectSupersededTargetIds" resultType="java.lang.Long">
+        SELECT DISTINCT target_node_id
+        FROM asset_wiki_link
+        WHERE tenant_id = #{tenantId}
+          AND deleted_at = 0
+          AND link_type = 4
         LIMIT #{limit}
     </select>
 

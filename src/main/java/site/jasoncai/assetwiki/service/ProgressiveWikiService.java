@@ -580,7 +580,8 @@ public class ProgressiveWikiService {
                 e.getTargetNodeId(),
                 lt.getNameCode(),
                 lt.getLabel(),
-                e.getRelationNote()
+                e.getRelationNote(),
+                e.getCreatedBy() != null ? e.getCreatedBy() : ""
         );
     }
 
@@ -594,6 +595,8 @@ public class ProgressiveWikiService {
             case 3 -> "COMMIT_ARTIFACT";
             case 4 -> "LINT_SCAN";
             case 5 -> "RESOLVE_ISSUE";
+            case 6 -> "CREATE_LINK";
+            case 7 -> "RESOLVE_CONFLICT";
             default -> "EVENT";
         };
     }
