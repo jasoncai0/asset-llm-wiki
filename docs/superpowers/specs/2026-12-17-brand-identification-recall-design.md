@@ -743,12 +743,13 @@ public interface VectorIndex {
 
 ## 18. P1 实现进度（2026-12-17）
 
-已落地并通过全量测试（14 个用例，其中新增 4 个）：
+已落地并通过全量测试（23 个用例，其中品牌鉴定相关新增 13 个）：
 
 - 迁移 `src/main/resources/db/migration/V4__brand_identity_and_recall.sql`：`asset_brand`、`asset_brand_profile`、`asset_alias`、`asset_embedding`、`asset_resolution_log`、`asset_resolution_candidate`。
 - 服务：`BrandAnchorService`（登记锚点、SEED/手动别名、品牌卡、最近锚点归属）、`AliasNormalizer`（NFKC/小写/去标点/停用词）、`AssetIdentifyService`（别名通道 + 原始分数门禁）、`AssetSearchService`（scope URI 解析、租户/品牌/节点范围、tokenBudget 截断、L0/L1 批量取数）。
 - 接口：REST `GET/POST /api/v1/wiki/brands`、`POST /api/v1/wiki/brands/{nodeId}/aliases`、`POST /api/v1/wiki/brands/identify`、`POST /api/v1/wiki/assets/search`；MCP 工具 `wiki_identify_asset`、`wiki_search_assets`。
-- 测试：`BrandRecallIntegrationTest` 覆盖 LOCKED、AMBIGUOUS、UNRESOLVED、品牌范围隔离、跨租户、tokenBudget，以及 1 个品牌与 20 个品牌时 identify 的 SQL 条数相同。
+- 测试：`BrandRecallIntegrationTest` 覆盖 LOCKED、AMBIGUOUS、UNRESOLVED、品牌范围隔离、跨租户、tokenBudget，以及 1 个品牌与 20 个品牌时 identify 的 SQL 条数相同；`AliasNormalizerTest`、`AssetIdentifyServiceTest`、`BrandRecallEndToEndTest` 覆盖规范化、0.75 权重下限、REST 与 MCP 端到端。
+- 修复：identify 的 SQL 与 Java 两层都过滤 `weight < 0.75` 的别名，避免低权重唯一候选误锁；`AddAliasRequest.weight` 改用 `@DecimalMin/@DecimalMax`，修复带权重添加别名时返回 500 的问题。
 
 与第 1–17 节设计的 P1 差异（均为有意收敛，P2/P3 补齐）：
 
