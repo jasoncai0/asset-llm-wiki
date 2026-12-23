@@ -17,6 +17,10 @@ public interface AssetLintIssueMapper {
     int resolveOpenStructuralIssues(@Param("tenantId") long tenantId,
                                     @Param("updatedBy") String updatedBy);
 
+    int resolveOpenByTypes(@Param("tenantId") long tenantId,
+                           @Param("issueTypes") List<Integer> issueTypes,
+                           @Param("updatedBy") String updatedBy);
+
     int batchInsertIssues(@Param("issues") List<AssetLintIssueEntity> issues);
 
     List<AssetLintIssueEntity> selectOpenIssuesKeyset(@Param("tenantId") long tenantId,

@@ -65,6 +65,20 @@ public class PermissionTreeGuard {
                         "权限不足：当前角色无权访问资产路径 " + node.getMaterializedPath() + " (所需权限位=" + requiredPermBit + ")");
             }
         }
+
+        /** 生成稳定权限签名，绑定到 L0 目录缓存键，确保 ACL 变更后绝不命中旧权限下的目录快照。 */
+        public String grantSignature() {
+            if (rawGrants == null || rawGrants.isEmpty()) {
+                return "empty";
+            }
+            List<String> parts = new ArrayList<>(rawGrants.size());
+            for (AssetAclEntity g : rawGrants) {
+                parts.add((g.getGrantPathPrefix() != null ? g.getGrantPathPrefix() : "")
+                        + ":" + (g.getPermMask() != null ? g.getPermMask() : 0));
+            }
+            parts.sort(String::compareTo);
+            return Integer.toHexString(String.join("|", parts).hashCode());
+        }
     }
 
     public GrantSnapshot loadSnapshot(PrincipalContext.AuthPrincipal principal) {

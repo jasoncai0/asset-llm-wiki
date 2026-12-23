@@ -37,6 +37,18 @@
         LIMIT 200
     </select>
 
+    <select id="selectActiveBrandAliasesByTenant" resultType="site.jasoncai.assetwiki.domain.AssetAliasEntity">
+        SELECT <include refid="AliasColumns"/>
+        FROM asset_alias
+        WHERE tenant_id = #{tenantId}
+          AND status = 1
+          AND deleted_at = 0
+          AND target_kind = 1
+          AND weight &gt;= 0.75
+        ORDER BY id ASC
+        LIMIT #{limit}
+    </select>
+
     <select id="selectByNode" resultType="site.jasoncai.assetwiki.domain.AssetAliasEntity">
         SELECT <include refid="AliasColumns"/>
         FROM asset_alias

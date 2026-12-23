@@ -22,6 +22,10 @@ public class AssetNodeEntity {
     private Integer assetType;
     /** 编译状态，取值见 {@link CompileStatus}：1=待编译，2=已编译验证，3=上游变更待重编，4=检测到事实冲突。 */
     private Integer compileStatus;
+    /** 权威分层，取值见 {@link AuthorityTier}：1=权威源，2=已核验派生，3=隔离草稿，4=已替代归档。 */
+    private Integer authorityTier;
+    /** 正交新鲜度状态，取值见 {@link FreshnessStatus}：1=新鲜有效，2=待复核，3=已过期，4=已被替代，5=已隔离。 */
+    private Integer freshnessStatus;
     /** 租户内稳定唯一标识；用于入库幂等、人工引用和 [[slug]]，不含路径。 */
     private String slug;
     /** 资产展示标题。 */
@@ -30,8 +34,24 @@ public class AssetNodeEntity {
     private String l0Summary;
     /** 从原文提取的主色十六进制，如 #0044CC；无则为空，用于同类型品牌规范的主色冲突判定。 */
     private String primaryColorHex;
+    /** 规范化 L1 与核心事实的 SHA-256 指纹，用于判断上游是否发生实质变更。 */
+    private String factFingerprint;
     /** 最新原始资料ID（asset_raw_source.id）；0=无原文，目录或纯产物。 */
     private Long latestRawId;
+    /** 已被替代时指向最新替代节点ID；0=未被替代。 */
+    private Long supersededByNodeId;
+    /** UTC 生效起始时间，NULL 表示立即生效。 */
+    private LocalDateTime validFrom;
+    /** UTC 失效时间，NULL 表示长期有效。 */
+    private LocalDateTime validUntil;
+    /** 定期复核周期（天），0 表示不触发定期复核。 */
+    private Integer reviewIntervalDays;
+    /** UTC 最后编译通过或人工复核确认时间。 */
+    private LocalDateTime lastVerifiedAt;
+    /** UTC 下次应复核时间。 */
+    private LocalDateTime nextReviewAt;
+    /** UTC 上次自动自愈重编时间（冷却窗口判定）。 */
+    private LocalDateTime lastAutoRecompiledAt;
     /** L0 摘要预估 token 数。 */
     private Integer tokenEstimateL0;
     /** L1 大纲预估 token 数。 */
@@ -93,4 +113,24 @@ public class AssetNodeEntity {
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
+    public Integer getAuthorityTier() { return authorityTier; }
+    public void setAuthorityTier(Integer authorityTier) { this.authorityTier = authorityTier; }
+    public Integer getFreshnessStatus() { return freshnessStatus; }
+    public void setFreshnessStatus(Integer freshnessStatus) { this.freshnessStatus = freshnessStatus; }
+    public String getFactFingerprint() { return factFingerprint; }
+    public void setFactFingerprint(String factFingerprint) { this.factFingerprint = factFingerprint; }
+    public Long getSupersededByNodeId() { return supersededByNodeId; }
+    public void setSupersededByNodeId(Long supersededByNodeId) { this.supersededByNodeId = supersededByNodeId; }
+    public LocalDateTime getValidFrom() { return validFrom; }
+    public void setValidFrom(LocalDateTime validFrom) { this.validFrom = validFrom; }
+    public LocalDateTime getValidUntil() { return validUntil; }
+    public void setValidUntil(LocalDateTime validUntil) { this.validUntil = validUntil; }
+    public Integer getReviewIntervalDays() { return reviewIntervalDays; }
+    public void setReviewIntervalDays(Integer reviewIntervalDays) { this.reviewIntervalDays = reviewIntervalDays; }
+    public LocalDateTime getLastVerifiedAt() { return lastVerifiedAt; }
+    public void setLastVerifiedAt(LocalDateTime lastVerifiedAt) { this.lastVerifiedAt = lastVerifiedAt; }
+    public LocalDateTime getNextReviewAt() { return nextReviewAt; }
+    public void setNextReviewAt(LocalDateTime nextReviewAt) { this.nextReviewAt = nextReviewAt; }
+    public LocalDateTime getLastAutoRecompiledAt() { return lastAutoRecompiledAt; }
+    public void setLastAutoRecompiledAt(LocalDateTime lastAutoRecompiledAt) { this.lastAutoRecompiledAt = lastAutoRecompiledAt; }
 }

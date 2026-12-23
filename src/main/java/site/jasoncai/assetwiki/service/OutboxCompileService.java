@@ -12,7 +12,9 @@ import site.jasoncai.assetwiki.domain.AssetNodeEntity;
 import site.jasoncai.assetwiki.domain.AssetRawSourceEntity;
 import site.jasoncai.assetwiki.domain.AssetType;
 import site.jasoncai.assetwiki.domain.AssetWikiLinkEntity;
+import site.jasoncai.assetwiki.domain.AuthorityTier;
 import site.jasoncai.assetwiki.domain.CompileStatus;
+import site.jasoncai.assetwiki.domain.FreshnessStatus;
 import site.jasoncai.assetwiki.domain.LinkType;
 import site.jasoncai.assetwiki.domain.LintIssueType;
 import site.jasoncai.assetwiki.domain.OutboxEventEntity;
@@ -28,6 +30,7 @@ import site.jasoncai.assetwiki.mapper.AssetWikiLinkMapper;
 import site.jasoncai.assetwiki.mapper.OutboxEventMapper;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -55,9 +58,11 @@ public class OutboxCompileService {
     private final AssetLintIssueMapper assetLintIssueMapper;
     private final AssetIngestTxService ingestTxService;
     private final LlmProviderRouter llmProviderRouter;
+    private final CompileGroundingValidator compileGroundingValidator;
     private final boolean pollEnabled;
     private final int batchSize;
     private final int maxRetries;
+    private final int processingLeaseSeconds;
 
     public OutboxCompileService(OutboxEventMapper outboxEventMapper,
                                 AssetNodeMapper assetNodeMapper,
@@ -67,9 +72,11 @@ public class OutboxCompileService {
                                 AssetLintIssueMapper assetLintIssueMapper,
                                 AssetIngestTxService ingestTxService,
                                 LlmProviderRouter llmProviderRouter,
+                                CompileGroundingValidator compileGroundingValidator,
                                 @Value("${asset-wiki.outbox.poll-enabled:true}") boolean pollEnabled,
                                 @Value("${asset-wiki.outbox.batch-size:20}") int batchSize,
-                                @Value("${asset-wiki.outbox.max-retries:3}") int maxRetries) {
+                                @Value("${asset-wiki.outbox.max-retries:3}") int maxRetries,
+                                @Value("${asset-wiki.outbox.processing-lease-seconds:180}") int processingLeaseSeconds) {
         this.outboxEventMapper = outboxEventMapper;
         this.assetNodeMapper = assetNodeMapper;
         this.assetNodeContentMapper = assetNodeContentMapper;
@@ -78,9 +85,11 @@ public class OutboxCompileService {
         this.assetLintIssueMapper = assetLintIssueMapper;
         this.ingestTxService = ingestTxService;
         this.llmProviderRouter = llmProviderRouter;
+        this.compileGroundingValidator = compileGroundingValidator;
         this.pollEnabled = pollEnabled;
         this.batchSize = batchSize;
         this.maxRetries = maxRetries;
+        this.processingLeaseSeconds = Math.max(30, processingLeaseSeconds);
     }
 
     public WikiDtos.IngestAssetResponse ingestAndOptionallyCompile(WikiDtos.IngestAssetRequest req) {
@@ -249,7 +258,7 @@ public class OutboxCompileService {
         List<OutboxEventEntity> pending = outboxEventMapper.selectPendingBatch(Math.min(Math.max(1, limit), 100));
         int processed = 0;
         for (OutboxEventEntity event : pending) {
-            if (!ingestTxService.tryClaimOutboxTx(event.getId(), event.getVersion())) {
+            if (!ingestTxService.tryClaimOutboxTx(event.getId(), event.getVersion(), processingLeaseSeconds)) {
                 continue;
             }
             try {
@@ -277,32 +286,67 @@ public class OutboxCompileService {
             return;
         }
 
-        // 用固定 2 条 SQL 批量加载已有资产的 L0 摘要与 L1 大纲，避免 N+1
-        List<AssetNodeEntity> catalogNodes = assetNodeMapper.selectTenantCatalogKeyset(tenantId, 0L, 200);
-        List<Long> contentCandidateIds = new ArrayList<>();
-        for (AssetNodeEntity n : catalogNodes) {
-            if (n.getAssetType() != AssetType.SPACE.getCode() && !n.getId().equals(targetNode.getId())) {
-                contentCandidateIds.add(n.getId());
+        // Keyset 分页扫描全租户目录（消除旧版 200 节点硬截断盲区），并按权威层 + 同目录优先挑选 Top 50 Peer 加载 L1
+        List<AssetNodeEntity> catalogNodes = new ArrayList<>();
+        long scanCursor = 0L;
+        final int scanPageSize = 500;
+        while (true) {
+            List<AssetNodeEntity> page = assetNodeMapper.selectTenantCatalogKeyset(tenantId, scanCursor, scanPageSize);
+            if (page.isEmpty()) {
+                break;
             }
-        }
-
-        Map<Long, String> l1ByNodeId = new HashMap<>();
-        if (!contentCandidateIds.isEmpty()) {
-            List<AssetNodeContentEntity> outlines = assetNodeContentMapper.selectL1OutlineByNodeIds(
-                    tenantId, contentCandidateIds.subList(0, Math.min(50, contentCandidateIds.size())));
-            for (AssetNodeContentEntity c : outlines) {
-                l1ByNodeId.put(c.getNodeId(), c.getL1Outline());
+            catalogNodes.addAll(page);
+            scanCursor = page.get(page.size() - 1).getId();
+            if (page.size() < scanPageSize || catalogNodes.size() >= 5000) {
+                break;
             }
         }
 
         // 查询已被显式 SUPERSEDES（版本替代）的旧节点集合，避免已解冲突替代的旧规范在后续重编译时再次触发假冲突
         Set<Long> supersededNodeIds = new HashSet<>(assetWikiLinkMapper.selectSupersededTargetIds(tenantId, 500));
+        Set<String> validTenantSlugs = new HashSet<>(catalogNodes.size() * 2);
+        for (AssetNodeEntity n : catalogNodes) {
+            validTenantSlugs.add(n.getSlug());
+        }
 
-        List<WikiLlmModels.CatalogPeerSummary> peerSummaries = new ArrayList<>();
+        // 防线 2：编译 Peer 上下文净化 — 物理剔除隔离草稿(>=DRAFT_ARTIFACT)及过期/已替代/已隔离节点，CANONICAL + 同父目录优先
+        List<AssetNodeEntity> eligiblePeers = new ArrayList<>();
         for (AssetNodeEntity peer : catalogNodes) {
-            if (peer.getAssetType() == AssetType.SPACE.getCode()) {
+            if (peer.getAssetType() == AssetType.SPACE.getCode() || peer.getId().equals(targetNode.getId())) {
                 continue;
             }
+            int tier = peer.getAuthorityTier() != null ? peer.getAuthorityTier() : AuthorityTier.VERIFIED_DERIVED.getCode();
+            int freshness = peer.getFreshnessStatus() != null ? peer.getFreshnessStatus() : FreshnessStatus.FRESH.getCode();
+            boolean isDraftOrArchive = tier >= AuthorityTier.DRAFT_ARTIFACT.getCode();
+            boolean isRotten = freshness == FreshnessStatus.EXPIRED.getCode()
+                    || freshness == FreshnessStatus.SUPERSEDED.getCode()
+                    || freshness == FreshnessStatus.QUARANTINED.getCode();
+            if (isDraftOrArchive || isRotten) {
+                continue;
+            }
+            eligiblePeers.add(peer);
+        }
+        long targetParentId = targetNode.getParentId() != null ? targetNode.getParentId() : 0L;
+        eligiblePeers.sort(Comparator
+                .comparingInt((AssetNodeEntity p) -> p.getAuthorityTier() != null ? p.getAuthorityTier() : 2)
+                .thenComparingInt(p -> (p.getParentId() != null && p.getParentId() == targetParentId) ? 0 : 1)
+                .thenComparingLong(AssetNodeEntity::getId));
+
+        List<AssetNodeEntity> topPeers = eligiblePeers.size() > 50
+                ? eligiblePeers.subList(0, 50)
+                : eligiblePeers;
+        List<Long> contentCandidateIds = topPeers.stream().map(AssetNodeEntity::getId).toList();
+        Map<Long, String> l1ByNodeId = new HashMap<>();
+        if (!contentCandidateIds.isEmpty()) {
+            List<AssetNodeContentEntity> outlines = assetNodeContentMapper.selectL1OutlineByNodeIds(
+                    tenantId, contentCandidateIds);
+            for (AssetNodeContentEntity c : outlines) {
+                l1ByNodeId.put(c.getNodeId(), c.getL1Outline());
+            }
+        }
+
+        List<WikiLlmModels.CatalogPeerSummary> peerSummaries = new ArrayList<>(topPeers.size());
+        for (AssetNodeEntity peer : topPeers) {
             boolean isSuperseded = supersededNodeIds.contains(peer.getId());
             peerSummaries.add(new WikiLlmModels.CatalogPeerSummary(
                     peer.getId(),
@@ -326,11 +370,18 @@ public class OutboxCompileService {
                 peerSummaries
         );
 
-        // LLM 编译在数据库事务之外执行
+        // LLM 编译与确定性 Grounding 校验在数据库事务之外执行
         LlmProvider provider = llmProviderRouter.resolve(event.getPreferredProvider());
-        WikiLlmModels.WikiCompileResult result = provider.compileAsset(compileCtx);
+        WikiLlmModels.WikiCompileResult rawResult = provider.compileAsset(compileCtx);
+        CompileGroundingValidator.ValidatedResult validated = compileGroundingValidator.validate(
+                rawSource.getRawText(), rawResult, validTenantSlugs);
+        if (!validated.groundingWarnings().isEmpty()) {
+            log.info("Compile grounding adjusted nodeId={} warnings={}", targetNode.getId(), validated.groundingWarnings());
+        }
 
-        // 在带乐观锁的短事务内落库编译结果
-        ingestTxService.applyCompiledResultTx(event.getId(), targetNode, result, catalogNodes);
+        // 在带乐观锁的短事务内落库编译结果、通用事实声明与多跳血缘传播
+        ingestTxService.applyCompiledResultTx(
+                event.getId(), event.getEventType(), targetNode, rawSource,
+                validated.result(), validated.extractedFacts(), catalogNodes);
     }
 }

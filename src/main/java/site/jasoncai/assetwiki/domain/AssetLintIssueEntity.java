@@ -8,10 +8,13 @@ public class AssetLintIssueEntity {
     private Long tenantId;
     private Long primaryNodeId;
     private Long relatedNodeId;
+    private Long rootCauseNodeId;
+    private Integer propagationHop;
     private Integer issueType;
     private Integer severity;
     private Integer issueStatus;
     private String detailMsg;
+    private LocalDateTime slaDeadlineAt;
     private Integer version;
     private Long deletedAt;
     private String createdBy;
@@ -47,4 +50,10 @@ public class AssetLintIssueEntity {
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
+    public Long getRootCauseNodeId() { return rootCauseNodeId; }
+    public void setRootCauseNodeId(Long rootCauseNodeId) { this.rootCauseNodeId = rootCauseNodeId; }
+    public Integer getPropagationHop() { return propagationHop; }
+    public void setPropagationHop(Integer propagationHop) { this.propagationHop = propagationHop; }
+    public LocalDateTime getSlaDeadlineAt() { return slaDeadlineAt; }
+    public void setSlaDeadlineAt(LocalDateTime slaDeadlineAt) { this.slaDeadlineAt = slaDeadlineAt; }
 }

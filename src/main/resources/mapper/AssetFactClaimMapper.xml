@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="site.jasoncai.assetwiki.mapper.AssetFactClaimMapper">
+
+    <sql id="FactClaimColumns">
+        id, tenant_id, node_id, source_raw_id, fact_type, fact_key,
+        fact_value, normalized_value, evidence_span, deleted_at, created_by, created_at
+    </sql>
+
+    <update id="softDeleteByNode">
+        UPDATE asset_fact_claim
+        SET deleted_at = #{deletedAt}
+        WHERE tenant_id = #{tenantId}
+          AND deleted_at = 0
+          AND node_id = #{nodeId}
+    </update>
+
+    <insert id="batchInsertClaims">
+        INSERT IGNORE INTO asset_fact_claim (
+            tenant_id, node_id, source_raw_id, fact_type, fact_key,
+            fact_value, normalized_value, evidence_span, deleted_at, created_by
+        ) VALUES
+        <foreach collection="claims" item="c" separator=",">
+            (
+                #{c.tenantId}, #{c.nodeId}, #{c.sourceRawId}, #{c.factType}, #{c.factKey},
+                #{c.factValue}, #{c.normalizedValue}, #{c.evidenceSpan}, 0, #{c.createdBy}
+            )
+        </foreach>
+    </insert>
+
+    <select id="selectByNodeId" resultType="site.jasoncai.assetwiki.domain.AssetFactClaimEntity">
+        SELECT <include refid="FactClaimColumns"/>
+        FROM asset_fact_claim
+        WHERE tenant_id = #{tenantId}
+          AND deleted_at = 0
+          AND node_id = #{nodeId}
+        ORDER BY id ASC
+        LIMIT 200
+    </select>
+
+    <select id="selectActiveByTenantAndKeys" resultType="site.jasoncai.assetwiki.domain.AssetFactClaimEntity">
+        SELECT <include refid="FactClaimColumns"/>
+        FROM asset_fact_claim
+        WHERE tenant_id = #{tenantId}
+          AND deleted_at = 0
+          AND fact_key IN
+          <foreach collection="factKeys" item="k" open="(" separator="," close=")">
+              #{k}
+          </foreach>
+        ORDER BY id ASC
+        LIMIT #{limit}
+    </select>
+
+</mapper>

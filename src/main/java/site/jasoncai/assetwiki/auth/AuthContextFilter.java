@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -26,6 +27,13 @@ public class AuthContextFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(AuthContextFilter.class);
 
+    private final boolean allowDemoDefaultPrincipal;
+
+    public AuthContextFilter(
+            @Value("${asset-wiki.auth.allow-demo-default-principal:true}") boolean allowDemoDefaultPrincipal) {
+        this.allowDemoDefaultPrincipal = allowDemoDefaultPrincipal;
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request,
                                     HttpServletResponse response,
@@ -41,9 +49,9 @@ public class AuthContextFilter extends OncePerRequestFilter {
         long startNs = System.nanoTime();
 
         try {
-            // 演示环境用请求头选择预置身份；生产环境应由网关注入可信身份
+            // 演示环境用请求头选择预置身份；生产环境关闭 allow-demo-default-principal 实现 fail-closed
             String principalHeader = request.getHeader("X-Demo-Principal");
-            PrincipalContext.AuthPrincipal principal = PrincipalContext.resolvePreset(principalHeader);
+            PrincipalContext.AuthPrincipal principal = PrincipalContext.resolvePreset(principalHeader, allowDemoDefaultPrincipal);
             PrincipalContext.set(principal);
             response.setHeader("X-Trace-Id", traceId);
 

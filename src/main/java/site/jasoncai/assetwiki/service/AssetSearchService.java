@@ -9,6 +9,9 @@ import site.jasoncai.assetwiki.domain.AssetBrandEntity;
 import site.jasoncai.assetwiki.domain.AssetNodeContentEntity;
 import site.jasoncai.assetwiki.domain.AssetNodeEntity;
 import site.jasoncai.assetwiki.domain.AssetType;
+import site.jasoncai.assetwiki.domain.AuthorityTier;
+import site.jasoncai.assetwiki.domain.FreshnessPolicy;
+import site.jasoncai.assetwiki.domain.FreshnessStatus;
 import site.jasoncai.assetwiki.domain.PermBit;
 import site.jasoncai.assetwiki.dto.BrandDtos;
 import site.jasoncai.assetwiki.mapper.AssetBrandMapper;
@@ -42,17 +45,23 @@ public class AssetSearchService {
     private final AssetBrandMapper assetBrandMapper;
     private final PermissionTreeGuard permissionTreeGuard;
     private final BrandAnchorService brandAnchorService;
+    private final FreshnessFirewall freshnessFirewall;
+    private final UsageStatBuffer usageStatBuffer;
 
     public AssetSearchService(AssetNodeMapper assetNodeMapper,
                              AssetNodeContentMapper assetNodeContentMapper,
                              AssetBrandMapper assetBrandMapper,
                              PermissionTreeGuard permissionTreeGuard,
-                             BrandAnchorService brandAnchorService) {
+                             BrandAnchorService brandAnchorService,
+                             FreshnessFirewall freshnessFirewall,
+                             UsageStatBuffer usageStatBuffer) {
         this.assetNodeMapper = assetNodeMapper;
         this.assetNodeContentMapper = assetNodeContentMapper;
         this.assetBrandMapper = assetBrandMapper;
         this.permissionTreeGuard = permissionTreeGuard;
         this.brandAnchorService = brandAnchorService;
+        this.freshnessFirewall = freshnessFirewall;
+        this.usageStatBuffer = usageStatBuffer;
     }
 
     public record Scope(String uri, long nodeId, String prefix) {
@@ -116,9 +125,10 @@ public class AssetSearchService {
 
         List<AssetNodeEntity> candidates = loadCandidates(tenantId, prefix);
         boolean truncated = candidates.size() >= MAX_CANDIDATES;
+        FreshnessPolicy policy = FreshnessPolicy.parseOrDefault(req.freshnessPolicy(), FreshnessPolicy.WARN_STALE);
         List<AssetNodeEntity> visible = new ArrayList<>();
         for (AssetNodeEntity node : candidates) {
-            if (snapshot.canAccess(node, PermBit.DISCOVER_L0_L1)) {
+            if (snapshot.canAccess(node, PermBit.DISCOVER_L0_L1) && freshnessFirewall.isAllowed(node, policy)) {
                 visible.add(node);
             }
         }
@@ -146,7 +156,8 @@ public class AssetSearchService {
             String l1 = l1ByNode.getOrDefault(node.getId(), "");
             Score score = score(node, l1, normalizedQuery, compactQuery, tokens);
             if (score.score > 0) {
-                scored.add(new Scored(node, l1, score));
+                double adjusted = score.score * freshnessFirewall.scoreMultiplier(node);
+                scored.add(new Scored(node, l1, new Score(adjusted, score.channel)));
             }
         }
         scored.sort(Comparator.comparingDouble((Scored s) -> s.score.score).reversed()
@@ -193,6 +204,8 @@ public class AssetSearchService {
                 }
             }
             AssetType type = AssetType.fromCode(s.node.getAssetType() == null ? 6 : s.node.getAssetType());
+            AuthorityTier tier = AuthorityTier.fromCode(s.node.getAuthorityTier());
+            FreshnessStatus fs = FreshnessStatus.fromCode(s.node.getFreshnessStatus());
             items.add(new BrandDtos.SearchItem(
                     s.node.getId(),
                     title,
@@ -205,9 +218,16 @@ public class AssetSearchService {
                     round4(s.score.score),
                     s.score.channel,
                     estimate,
-                    brandOwners.getOrDefault(s.node.getId(), 0L)
+                    brandOwners.getOrDefault(s.node.getId(), 0L),
+                    tier.getNameCode(),
+                    fs.getNameCode(),
+                    s.node.getSupersededByNodeId() != null ? s.node.getSupersededByNodeId() : 0L,
+                    freshnessFirewall.staleWarning(s.node)
             ));
             usedTokens += estimate;
+        }
+        if (!items.isEmpty()) {
+            usageStatBuffer.recordHits(tenantId, items.stream().map(BrandDtos.SearchItem::nodeId).toList());
         }
         if (budgetCut && items.size() < scored.size()) {
             truncated = true;

@@ -5,7 +5,10 @@
 
     <sql id="CatalogColumns">
         id, tenant_id, parent_id, materialized_path, depth, asset_type, compile_status,
-        slug, title, l0_summary, primary_color_hex, latest_raw_id,
+        authority_tier, freshness_status,
+        slug, title, l0_summary, primary_color_hex, fact_fingerprint, latest_raw_id,
+        superseded_by_node_id, valid_from, valid_until, review_interval_days,
+        last_verified_at, next_review_at, last_auto_recompiled_at,
         token_estimate_l0, token_estimate_l1, token_estimate_l2,
         version, deleted_at, created_by, updated_by, created_at, updated_at
     </sql>
@@ -13,12 +16,18 @@
     <insert id="insertNode" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO asset_node (
             tenant_id, parent_id, materialized_path, depth, asset_type, compile_status,
-            slug, title, l0_summary, primary_color_hex, latest_raw_id,
+            authority_tier, freshness_status,
+            slug, title, l0_summary, primary_color_hex, fact_fingerprint, latest_raw_id,
+            superseded_by_node_id, valid_from, valid_until, review_interval_days,
+            last_verified_at, next_review_at, last_auto_recompiled_at,
             token_estimate_l0, token_estimate_l1, token_estimate_l2,
             version, deleted_at, created_by, updated_by
         ) VALUES (
             #{tenantId}, #{parentId}, #{materializedPath}, #{depth}, #{assetType}, #{compileStatus},
-            #{slug}, #{title}, #{l0Summary}, #{primaryColorHex}, #{latestRawId},
+            COALESCE(#{authorityTier}, 2), COALESCE(#{freshnessStatus}, 1),
+            #{slug}, #{title}, #{l0Summary}, #{primaryColorHex}, COALESCE(#{factFingerprint}, ''), #{latestRawId},
+            COALESCE(#{supersededByNodeId}, 0), #{validFrom}, #{validUntil}, COALESCE(#{reviewIntervalDays}, 90),
+            #{lastVerifiedAt}, #{nextReviewAt}, #{lastAutoRecompiledAt},
             #{tokenEstimateL0}, #{tokenEstimateL1}, #{tokenEstimateL2},
             1, 0, #{createdBy}, #{updatedBy}
         )
@@ -107,11 +116,15 @@
     <update id="updateCompiledWithVersion">
         UPDATE asset_node
         SET compile_status = #{compileStatus},
+            freshness_status = #{freshnessStatus},
             l0_summary = #{l0Summary},
             primary_color_hex = #{primaryColorHex},
+            fact_fingerprint = #{factFingerprint},
             token_estimate_l0 = #{tokenL0},
             token_estimate_l1 = #{tokenL1},
             token_estimate_l2 = #{tokenL2},
+            last_verified_at = #{lastVerifiedAt},
+            next_review_at = #{nextReviewAt},
             updated_by = #{updatedBy},
             version = version + 1
         WHERE tenant_id = #{tenantId}
@@ -132,6 +145,92 @@
               #{id}
           </foreach>
     </update>
+
+    <update id="batchUpdateFreshnessStatus">
+        UPDATE asset_node
+        SET freshness_status = #{freshnessStatus},
+            updated_by = #{updatedBy},
+            version = version + 1
+        WHERE tenant_id = #{tenantId}
+          AND deleted_at = 0
+          AND id IN
+          <foreach collection="ids" item="id" open="(" separator="," close=")">
+              #{id}
+          </foreach>
+    </update>
+
+    <update id="batchUpdateAutoRecompiledAt">
+        UPDATE asset_node
+        SET last_auto_recompiled_at = #{autoRecompiledAt},
+            updated_by = #{updatedBy},
+            version = version + 1
+        WHERE tenant_id = #{tenantId}
+          AND deleted_at = 0
+          AND id IN
+          <foreach collection="ids" item="id" open="(" separator="," close=")">
+              #{id}
+          </foreach>
+    </update>
+
+    <update id="markSupersededBy">
+        UPDATE asset_node
+        SET freshness_status = 4,
+            authority_tier = 4,
+            superseded_by_node_id = #{supersededByNodeId},
+            updated_by = #{updatedBy},
+            version = version + 1
+        WHERE tenant_id = #{tenantId}
+          AND id = #{id}
+          AND deleted_at = 0
+    </update>
+
+    <update id="updateVerifyWithVersion">
+        UPDATE asset_node
+        SET freshness_status = #{freshnessStatus},
+            valid_until = #{validUntil},
+            last_verified_at = #{lastVerifiedAt},
+            next_review_at = #{nextReviewAt},
+            updated_by = #{updatedBy},
+            version = version + 1
+        WHERE tenant_id = #{tenantId}
+          AND id = #{id}
+          AND deleted_at = 0
+          AND version = #{expectedVersion}
+    </update>
+
+    <update id="updateAuthorityTierWithVersion">
+        UPDATE asset_node
+        SET authority_tier = #{authorityTier},
+            updated_by = #{updatedBy},
+            version = version + 1
+        WHERE tenant_id = #{tenantId}
+          AND id = #{id}
+          AND deleted_at = 0
+          AND version = #{expectedVersion}
+    </update>
+
+    <update id="updateLifecycleWithVersion">
+        UPDATE asset_node
+        SET authority_tier = #{authorityTier},
+            valid_from = #{validFrom},
+            valid_until = #{validUntil},
+            review_interval_days = #{reviewIntervalDays},
+            next_review_at = #{nextReviewAt},
+            updated_by = #{updatedBy},
+            version = version + 1
+        WHERE tenant_id = #{tenantId}
+          AND id = #{id}
+          AND deleted_at = 0
+          AND version = #{expectedVersion}
+    </update>
+
+    <select id="selectDistinctTenantIds" resultType="java.lang.Long">
+        SELECT DISTINCT tenant_id
+        FROM asset_node
+        WHERE deleted_at = 0
+        ORDER BY tenant_id ASC
+        LIMIT #{limit}
+    </select>
 
     <update id="updateStatusWithVersion">
         UPDATE asset_node

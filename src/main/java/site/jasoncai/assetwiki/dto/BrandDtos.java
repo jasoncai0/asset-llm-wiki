@@ -91,8 +91,12 @@ public final class BrandDtos {
             @NotBlank(message = "scope is required") String scope,
             Integer tokenBudget,
             Integer limit,
-            Boolean includeL1
+            Boolean includeL1,
+            String freshnessPolicy
     ) {
+        public SearchAssetsRequest(String query, String scope, Integer tokenBudget, Integer limit, Boolean includeL1) {
+            this(query, scope, tokenBudget, limit, includeL1, null);
+        }
     }
 
     public record SearchItem(
@@ -107,8 +111,17 @@ public final class BrandDtos {
             double score,
             String matchChannel,
             int tokenEstimate,
-            long brandNodeId
+            long brandNodeId,
+            String authorityTier,
+            String freshnessStatus,
+            long supersededByNodeId,
+            String staleReason
     ) {
+        public SearchItem(long nodeId, String title, String slug, String path, String assetType, String assetTypeLabel,
+                          String l0Text, String l1Text, double score, String matchChannel, int tokenEstimate, long brandNodeId) {
+            this(nodeId, title, slug, path, assetType, assetTypeLabel, l0Text, l1Text, score, matchChannel, tokenEstimate,
+                    brandNodeId, "VERIFIED_DERIVED", "FRESH", 0L, "");
+        }
     }
 
     public record SearchResponse(

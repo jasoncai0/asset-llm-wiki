@@ -360,8 +360,17 @@ public final class WikiDtos {
             String preferredProvider,
             boolean commitAsArtifact,
             Long artifactParentId,
-            String idempotencyKey
+            String idempotencyKey,
+            String freshnessPolicy
     ) {
+        public ProgressiveQueryRequest(String question,
+                                       int tokenBudget,
+                                       String preferredProvider,
+                                       boolean commitAsArtifact,
+                                       Long artifactParentId,
+                                       String idempotencyKey) {
+            this(question, tokenBudget, preferredProvider, commitAsArtifact, artifactParentId, idempotencyKey, null);
+        }
     }
 
     public record ContextBudgetBreakdown(
@@ -418,8 +427,17 @@ public final class WikiDtos {
 
             @NotBlank(message = "idempotencyKey is required")
             @Size(max = 120)
-            String idempotencyKey
+            String idempotencyKey,
+
+            Boolean allowQuarantinedDraft
     ) {
+        public CommitArtifactRequest(Long parentId,
+                                     String title,
+                                     String markdownContent,
+                                     List<String> derivedFromSlugs,
+                                     String idempotencyKey) {
+            this(parentId, title, markdownContent, derivedFromSlugs, idempotencyKey, Boolean.FALSE);
+        }
     }
 
     public record CommitArtifactResponse(

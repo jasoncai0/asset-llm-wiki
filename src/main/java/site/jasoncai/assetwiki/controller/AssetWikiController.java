@@ -12,6 +12,7 @@ import site.jasoncai.assetwiki.auth.PrincipalContext;
 import site.jasoncai.assetwiki.common.ApiResponse;
 import site.jasoncai.assetwiki.common.SqlCountHolder;
 import site.jasoncai.assetwiki.dto.AgentConsistencyDtos;
+import site.jasoncai.assetwiki.dto.AntiRotDtos;
 import site.jasoncai.assetwiki.dto.BrandDtos;
 import site.jasoncai.assetwiki.dto.WikiDtos;
 import site.jasoncai.assetwiki.llm.LlmProviderRouter;
@@ -21,6 +22,8 @@ import site.jasoncai.assetwiki.service.AssetIdentifyService;
 import site.jasoncai.assetwiki.service.AssetIngestTxService;
 import site.jasoncai.assetwiki.service.AssetSearchService;
 import site.jasoncai.assetwiki.service.BrandAnchorService;
+import site.jasoncai.assetwiki.service.KnowledgeRotPatrolService;
+import site.jasoncai.assetwiki.service.NodeLifecycleService;
 import site.jasoncai.assetwiki.service.OutboxCompileService;
 import site.jasoncai.assetwiki.service.ProgressiveWikiService;
 import site.jasoncai.assetwiki.service.WikiLinkService;
@@ -48,6 +51,8 @@ public class AssetWikiController {
     private final BrandAnchorService brandAnchorService;
     private final AssetIdentifyService assetIdentifyService;
     private final AssetSearchService assetSearchService;
+    private final NodeLifecycleService nodeLifecycleService;
+    private final KnowledgeRotPatrolService knowledgeRotPatrolService;
 
     public AssetWikiController(ProgressiveWikiService progressiveWikiService,
                                OutboxCompileService outboxCompileService,
@@ -59,7 +64,9 @@ public class AssetWikiController {
                                AgentConsistencyDemoService agentConsistencyDemoService,
                                BrandAnchorService brandAnchorService,
                                AssetIdentifyService assetIdentifyService,
-                               AssetSearchService assetSearchService) {
+                               AssetSearchService assetSearchService,
+                               NodeLifecycleService nodeLifecycleService,
+                               KnowledgeRotPatrolService knowledgeRotPatrolService) {
         this.progressiveWikiService = progressiveWikiService;
         this.outboxCompileService = outboxCompileService;
         this.assetIngestTxService = assetIngestTxService;
@@ -71,6 +78,8 @@ public class AssetWikiController {
         this.brandAnchorService = brandAnchorService;
         this.assetIdentifyService = assetIdentifyService;
         this.assetSearchService = assetSearchService;
+        this.nodeLifecycleService = nodeLifecycleService;
+        this.knowledgeRotPatrolService = knowledgeRotPatrolService;
     }
 
     @GetMapping("/brands")
@@ -226,6 +235,42 @@ public class AssetWikiController {
     public ApiResponse<AgentConsistencyDtos.ConsistencyDemoResponse> runAgentConsistencyDemo(
             @Valid @RequestBody AgentConsistencyDtos.ConsistencyDemoRequest req) {
         return ApiResponse.ok(agentConsistencyDemoService.runConsistencyDemo(req));
+    }
+
+    // --- 防知识腐化（Anti-Knowledge-Rot）生命周期与健康度大盘接口 ---
+    @PostMapping("/nodes/{id}/verify")
+    public ApiResponse<AntiRotDtos.NodeLifecycleView> verifyNode(
+            @PathVariable("id") long id,
+            @Valid @RequestBody(required = false) AntiRotDtos.VerifyNodeRequest req) {
+        return ApiResponse.ok(nodeLifecycleService.verifyNode(id, req));
+    }
+
+    @PostMapping("/nodes/{id}/promote")
+    public ApiResponse<AntiRotDtos.NodeLifecycleView> promoteNode(@PathVariable("id") long id) {
+        return ApiResponse.ok(nodeLifecycleService.promoteArtifact(id));
+    }
+
+    @PostMapping("/nodes/{id}/lifecycle")
+    public ApiResponse<AntiRotDtos.NodeLifecycleView> updateLifecycle(
+            @PathVariable("id") long id,
+            @Valid @RequestBody AntiRotDtos.UpdateLifecycleRequest req) {
+        return ApiResponse.ok(nodeLifecycleService.updateLifecycle(id, req));
+    }
+
+    @GetMapping("/health/overview")
+    public ApiResponse<AntiRotDtos.HealthOverviewResponse> getHealthOverview() {
+        return ApiResponse.ok(knowledgeRotPatrolService.getHealthOverview());
+    }
+
+    @PostMapping("/health/patrol")
+    public ApiResponse<AntiRotDtos.PatrolRunResponse> runAntiRotPatrol(
+            @RequestParam(defaultValue = "false") boolean dryRun) {
+        return ApiResponse.ok(knowledgeRotPatrolService.triggerManualPatrol(dryRun));
+    }
+
+    @PostMapping("/health/auto-heal")
+    public ApiResponse<AntiRotDtos.AutoHealResponse> runAutoHeal() {
+        return ApiResponse.ok(knowledgeRotPatrolService.triggerAutoHeal());
     }
 
     @GetMapping("/logs")

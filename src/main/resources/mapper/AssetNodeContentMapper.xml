@@ -5,7 +5,20 @@
 
     <!-- L1 查询显式不返回 l2_compiled_md，避免激活阶段搬运大字段 -->
     <select id="selectL1OutlineByNodeIds" resultType="site.jasoncai.assetwiki.domain.AssetNodeContentEntity">
-        SELECT node_id, tenant_id, l1_outline, schema_version, compiler_provider, version, updated_at
+        SELECT node_id, tenant_id, l1_outline, schema_version, compiler_provider,
+               compiled_raw_id, compiled_raw_sha256, compiler_model, prompt_version,
+               version, updated_at
+        FROM asset_node_content
+        WHERE tenant_id = #{tenantId}
+          AND node_id IN
+          <foreach collection="nodeIds" item="id" open="(" separator="," close=")">
+              #{id}
+          </foreach>
+    </select>
+
+    <!-- 巡检专用轻量投影：既不读 l2_compiled_md 也不读 l1_outline，大幅降低大租户巡检内存占用 -->
+    <select id="selectContentMetaByNodeIds" resultType="site.jasoncai.assetwiki.domain.AssetNodeContentEntity">
+        SELECT node_id, tenant_id, compiled_raw_id, prompt_version
         FROM asset_node_content
         WHERE tenant_id = #{tenantId}
           AND node_id IN
@@ -16,7 +29,8 @@
 
     <select id="selectFullByNodeId" resultType="site.jasoncai.assetwiki.domain.AssetNodeContentEntity">
         SELECT node_id, tenant_id, l1_outline, l2_compiled_md, schema_version,
-               compiler_provider, version, created_by, updated_by, created_at, updated_at
+               compiler_provider, compiled_raw_id, compiled_raw_sha256, compiler_model, prompt_version,
+               version, created_by, updated_by, created_at, updated_at
         FROM asset_node_content
         WHERE tenant_id = #{tenantId}
           AND node_id = #{nodeId}
@@ -24,7 +38,8 @@
 
     <select id="selectFullByNodeIds" resultType="site.jasoncai.assetwiki.domain.AssetNodeContentEntity">
         SELECT node_id, tenant_id, l1_outline, l2_compiled_md, schema_version,
-               compiler_provider, version, created_by, updated_by, created_at, updated_at
+               compiler_provider, compiled_raw_id, compiled_raw_sha256, compiler_model, prompt_version,
+               version, created_by, updated_by, created_at, updated_at
         FROM asset_node_content
         WHERE tenant_id = #{tenantId}
           AND node_id IN
@@ -37,16 +52,22 @@
     <insert id="upsertContent">
         INSERT INTO asset_node_content (
             node_id, tenant_id, l1_outline, l2_compiled_md,
-            schema_version, compiler_provider, version, created_by, updated_by
+            schema_version, compiler_provider, compiled_raw_id, compiled_raw_sha256,
+            compiler_model, prompt_version, version, created_by, updated_by
         ) VALUES (
             #{nodeId}, #{tenantId}, #{l1Outline}, #{l2CompiledMd},
-            #{schemaVersion}, #{compilerProvider}, 1, #{createdBy}, #{updatedBy}
+            #{schemaVersion}, #{compilerProvider}, COALESCE(#{compiledRawId}, 0), COALESCE(#{compiledRawSha256}, ''),
+            COALESCE(#{compilerModel}, ''), COALESCE(#{promptVersion}, 1), 1, #{createdBy}, #{updatedBy}
         )
         ON DUPLICATE KEY UPDATE
             l1_outline = VALUES(l1_outline),
             l2_compiled_md = VALUES(l2_compiled_md),
             schema_version = VALUES(schema_version),
             compiler_provider = VALUES(compiler_provider),
+            compiled_raw_id = VALUES(compiled_raw_id),
+            compiled_raw_sha256 = VALUES(compiled_raw_sha256),
+            compiler_model = VALUES(compiler_model),
+            prompt_version = VALUES(prompt_version),
             updated_by = VALUES(updated_by),
             version = version + 1
     </insert>

@@ -51,8 +51,15 @@ public final class PrincipalContext {
     }
 
     public static AuthPrincipal resolvePreset(String key) {
-        // 未携带身份头时默认使用租户 100 的品牌主理人，便于控制台开箱演示
+        return resolvePreset(key, true);
+    }
+
+    public static AuthPrincipal resolvePreset(String key, boolean allowDefaultDemoPrincipal) {
         if (key == null || key.isBlank()) {
+            if (!allowDefaultDemoPrincipal) {
+                throw new BizException(ErrorCode.UNAUTHORIZED, "Missing authentication principal header");
+            }
+            // 仅在显式开启演示默认身份时回落租户 100 品牌主理人；生产环境配置为 false 强制 fail-closed
             return PRESET_PRINCIPALS.get("lovart-owner");
         }
         AuthPrincipal found = PRESET_PRINCIPALS.get(key.trim());

@@ -13,6 +13,7 @@ public class OutboxEventEntity {
     private Integer eventStatus; // 0:PENDING 1:PROCESSING 2:DONE 3:FAILED
     private Integer retryCount;
     private LocalDateTime nextRetryAt;
+    private LocalDateTime lockedUntil;
     private String errorMsg;
     private Integer version;
     private LocalDateTime createdAt;
@@ -36,6 +37,8 @@ public class OutboxEventEntity {
     public void setRetryCount(Integer retryCount) { this.retryCount = retryCount; }
     public LocalDateTime getNextRetryAt() { return nextRetryAt; }
     public void setNextRetryAt(LocalDateTime nextRetryAt) { this.nextRetryAt = nextRetryAt; }
+    public LocalDateTime getLockedUntil() { return lockedUntil; }
+    public void setLockedUntil(LocalDateTime lockedUntil) { this.lockedUntil = lockedUntil; }
     public String getErrorMsg() { return errorMsg; }
     public void setErrorMsg(String errorMsg) { this.errorMsg = errorMsg; }
     public Integer getVersion() { return version; }

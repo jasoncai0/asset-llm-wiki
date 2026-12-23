@@ -15,6 +15,7 @@ import site.jasoncai.assetwiki.domain.PermBit;
 import site.jasoncai.assetwiki.dto.BrandDtos;
 import site.jasoncai.assetwiki.mapper.AssetAliasMapper;
 import site.jasoncai.assetwiki.mapper.AssetBrandMapper;
+import site.jasoncai.assetwiki.mapper.AssetEmbeddingMapper;
 import site.jasoncai.assetwiki.mapper.AssetNodeMapper;
 
 import java.math.BigDecimal;
@@ -39,15 +40,24 @@ public class BrandAnchorService {
     private final AssetNodeMapper assetNodeMapper;
     private final AssetBrandMapper assetBrandMapper;
     private final AssetAliasMapper assetAliasMapper;
+    private final AssetEmbeddingMapper assetEmbeddingMapper;
+    private final LocalEmbeddingService localEmbeddingService;
+    private final TenantAliasAutomatonCache aliasAutomatonCache;
     private final PermissionTreeGuard permissionTreeGuard;
 
     public BrandAnchorService(AssetNodeMapper assetNodeMapper,
                               AssetBrandMapper assetBrandMapper,
                               AssetAliasMapper assetAliasMapper,
+                              AssetEmbeddingMapper assetEmbeddingMapper,
+                              LocalEmbeddingService localEmbeddingService,
+                              TenantAliasAutomatonCache aliasAutomatonCache,
                               PermissionTreeGuard permissionTreeGuard) {
         this.assetNodeMapper = assetNodeMapper;
         this.assetBrandMapper = assetBrandMapper;
         this.assetAliasMapper = assetAliasMapper;
+        this.assetEmbeddingMapper = assetEmbeddingMapper;
+        this.localEmbeddingService = localEmbeddingService;
+        this.aliasAutomatonCache = aliasAutomatonCache;
         this.permissionTreeGuard = permissionTreeGuard;
     }
 
@@ -116,19 +126,26 @@ public class BrandAnchorService {
         String card = (req.cardText() != null && !req.cardText().isBlank())
                 ? truncateCard(req.cardText().trim())
                 : buildCard(node, req.canonicalName(), req.aliases());
+        String cardHash = sha256(card);
+        float[] cardVec = localEmbeddingService.embed(card);
         AssetBrandProfileEntity profile = new AssetBrandProfileEntity();
         profile.setNodeId(node.getId());
         profile.setTenantId(tenantId);
         profile.setCardText(card);
         profile.setCardTokenEstimate(BatchUtils.estimateTokens(card));
-        profile.setSourceHash(sha256(card));
-        profile.setEmbeddingModel("");
-        profile.setEmbeddingDim(0);
-        profile.setEmbeddedHash("");
+        profile.setSourceHash(cardHash);
+        profile.setEmbeddingModel(LocalEmbeddingService.MODEL_NAME);
+        profile.setEmbeddingDim(LocalEmbeddingService.DIM);
+        profile.setEmbeddedHash(cardHash);
         profile.setProfileVersion(1);
         profile.setCreatedBy(actor);
         profile.setUpdatedBy(actor);
         assetBrandMapper.upsertProfile(profile);
+
+        assetEmbeddingMapper.upsertEmbedding(
+                tenantId, node.getId(), 1, LocalEmbeddingService.MODEL_NAME,
+                LocalEmbeddingService.DIM, localEmbeddingService.toBytes(cardVec), cardHash);
+        aliasAutomatonCache.invalidateTenantAfterCommit(tenantId);
 
         return toView(tenantId, brand, profile);
     }
@@ -160,6 +177,7 @@ public class BrandAnchorService {
             throw new BizException(ErrorCode.BAD_REQUEST, "别名规范化后为空");
         }
         assetAliasMapper.batchInsertIgnore(aliases);
+        aliasAutomatonCache.invalidateTenantAfterCommit(tenantId);
         return toView(tenantId, brand, null);
     }
 

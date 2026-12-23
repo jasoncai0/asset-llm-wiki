@@ -1,5 +1,6 @@
 package site.jasoncai.assetwiki.service;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import site.jasoncai.assetwiki.auth.PrincipalContext;
 import site.jasoncai.assetwiki.common.BatchUtils;
@@ -13,6 +14,7 @@ import site.jasoncai.assetwiki.domain.PermBit;
 import site.jasoncai.assetwiki.dto.BrandDtos;
 import site.jasoncai.assetwiki.mapper.AssetAliasMapper;
 import site.jasoncai.assetwiki.mapper.AssetBrandMapper;
+import site.jasoncai.assetwiki.mapper.AssetEmbeddingMapper;
 import site.jasoncai.assetwiki.mapper.AssetNodeMapper;
 
 import java.util.ArrayList;
@@ -35,20 +37,41 @@ public class AssetIdentifyService {
     private static final int DEFAULT_TOP_K = 3;
     private static final int MAX_TOP_K = 5;
     private static final double MIN_ALIAS_WEIGHT = 0.75;
+    private static final double MIN_VECTOR_COSINE = 0.48;
 
     private final AssetAliasMapper assetAliasMapper;
     private final AssetBrandMapper assetBrandMapper;
     private final AssetNodeMapper assetNodeMapper;
     private final PermissionTreeGuard permissionTreeGuard;
+    private final TenantAliasAutomatonCache aliasAutomatonCache;
+    private final AssetEmbeddingMapper assetEmbeddingMapper;
+    private final LocalEmbeddingService localEmbeddingService;
+    private final ResolutionAuditBuffer resolutionAuditBuffer;
 
     public AssetIdentifyService(AssetAliasMapper assetAliasMapper,
                                 AssetBrandMapper assetBrandMapper,
                                 AssetNodeMapper assetNodeMapper,
                                 PermissionTreeGuard permissionTreeGuard) {
+        this(assetAliasMapper, assetBrandMapper, assetNodeMapper, permissionTreeGuard, null, null, null, null);
+    }
+
+    @Autowired
+    public AssetIdentifyService(AssetAliasMapper assetAliasMapper,
+                                AssetBrandMapper assetBrandMapper,
+                                AssetNodeMapper assetNodeMapper,
+                                PermissionTreeGuard permissionTreeGuard,
+                                TenantAliasAutomatonCache aliasAutomatonCache,
+                                AssetEmbeddingMapper assetEmbeddingMapper,
+                                LocalEmbeddingService localEmbeddingService,
+                                ResolutionAuditBuffer resolutionAuditBuffer) {
         this.assetAliasMapper = assetAliasMapper;
         this.assetBrandMapper = assetBrandMapper;
         this.assetNodeMapper = assetNodeMapper;
         this.permissionTreeGuard = permissionTreeGuard;
+        this.aliasAutomatonCache = aliasAutomatonCache;
+        this.assetEmbeddingMapper = assetEmbeddingMapper;
+        this.localEmbeddingService = localEmbeddingService;
+        this.resolutionAuditBuffer = resolutionAuditBuffer;
     }
 
     public BrandDtos.IdentifyResponse identify(PrincipalContext.AuthPrincipal principal, BrandDtos.IdentifyRequest req) {
@@ -60,24 +83,35 @@ public class AssetIdentifyService {
         int topK = req.topK() == null ? DEFAULT_TOP_K : req.topK();
         topK = Math.max(1, Math.min(MAX_TOP_K, topK));
 
+        long startNs = System.nanoTime();
         String normalized = AliasNormalizer.normalize(query);
         if (normalized.isEmpty()) {
-            return unresolved(query, "查询规范化后为空，无法匹配品牌别名");
+            return auditAndReturn(principal, query, unresolved(query, "查询规范化后为空，无法匹配品牌别名"), startNs);
         }
         String compactQuery = normalized.replace(" ", "");
 
-        List<String> probes = AliasNormalizer.probes(normalized);
-        if (!probes.contains(normalized)) {
-            List<String> copy = new ArrayList<>(probes);
-            if (copy.size() >= 400) {
-                copy.remove(copy.size() - 1);
+        // 优先走按租户缓存的 Aho-Corasick 自动机（O(|query|)，支持任意长度长句零截断）
+        List<AssetAliasEntity> aliases;
+        if (aliasAutomatonCache != null) {
+            aliases = aliasAutomatonCache.getOrLoad(tenantId).matchAll(normalized);
+        } else {
+            List<String> probes = AliasNormalizer.probes(normalized);
+            if (!probes.contains(normalized)) {
+                List<String> copy = new ArrayList<>(probes);
+                if (copy.size() >= 400) {
+                    copy.remove(copy.size() - 1);
+                }
+                copy.add(normalized);
+                probes = copy;
             }
-            copy.add(normalized);
-            probes = copy;
+            aliases = assetAliasMapper.selectActiveByNormalized(tenantId, probes);
         }
-        List<AssetAliasEntity> aliases = assetAliasMapper.selectActiveByNormalized(tenantId, probes);
         if (aliases.isEmpty()) {
-            return unresolved(query, "别名表没有命中任何品牌");
+            BrandDtos.IdentifyResponse vectorResp = tryVectorFallback(principal, query, topK);
+            if (vectorResp != null) {
+                return auditAndReturn(principal, query, vectorResp, startNs);
+            }
+            return auditAndReturn(principal, query, unresolved(query, "别名自动机与向量通道均未命中品牌"), startNs);
         }
 
         Map<Long, AliasMatch> byBrand = new HashMap<>();
@@ -187,7 +221,7 @@ public class AssetIdentifyService {
             String scope = "asset://brand/" + lockedBrand.getNodeId();
             String evidenceDetail = candidates.get(0).why();
             String next = "wiki_search_assets(scope=" + scope + ", query=...)";
-            return new BrandDtos.IdentifyResponse(
+            return auditAndReturn(principal, query, new BrandDtos.IdentifyResponse(
                     "LOCKED",
                     scope,
                     lockedBrand.getNodeId(),
@@ -197,12 +231,12 @@ public class AssetIdentifyService {
                     List.of(new BrandDtos.Evidence("alias", evidenceDetail, round4(topScore))),
                     List.of(),
                     next
-            );
+            ), startNs);
         }
 
         List<BrandDtos.CandidateBrand> limited = candidates.size() > topK
                 ? new ArrayList<>(candidates.subList(0, topK)) : candidates;
-        return new BrandDtos.IdentifyResponse(
+        return auditAndReturn(principal, query, new BrandDtos.IdentifyResponse(
                 "AMBIGUOUS",
                 "",
                 0L,
@@ -214,7 +248,95 @@ public class AssetIdentifyService {
                         round4(topScore))),
                 limited,
                 "confirm_one_of_candidates"
+        ), startNs);
+    }
+
+    /** 向量通道兜底：当别名词典未命中时，对租户内已生成的 BRAND_CARD 向量做余弦相似度召回。 */
+    private BrandDtos.IdentifyResponse tryVectorFallback(PrincipalContext.AuthPrincipal principal, String query, int topK) {
+        if (assetEmbeddingMapper == null || localEmbeddingService == null) {
+            return null;
+        }
+        long tenantId = principal.tenantId();
+        List<AssetEmbeddingMapper.EmbeddingRow> rows = assetEmbeddingMapper.selectByTenantAndKind(
+                tenantId, 1, LocalEmbeddingService.MODEL_NAME, 500);
+        if (rows.isEmpty()) {
+            return null;
+        }
+        float[] qVec = localEmbeddingService.embed(query);
+        Map<Long, Double> scoreByBrand = new HashMap<>();
+        for (AssetEmbeddingMapper.EmbeddingRow row : rows) {
+            double cos = localEmbeddingService.cosine(qVec, localEmbeddingService.fromBytes(row.vector()));
+            if (cos >= MIN_VECTOR_COSINE) {
+                scoreByBrand.put(row.nodeId(), cos);
+            }
+        }
+        if (scoreByBrand.isEmpty()) {
+            return null;
+        }
+        List<Long> brandIds = new ArrayList<>(scoreByBrand.keySet());
+        Map<Long, AssetBrandEntity> brands = new HashMap<>();
+        for (AssetBrandEntity b : assetBrandMapper.selectByNodeIds(tenantId, brandIds)) {
+            if (b.getStatus() != null && b.getStatus() == AssetBrandEntity.STATUS_ACTIVE) {
+                brands.put(b.getNodeId(), b);
+            }
+        }
+        if (brands.isEmpty()) {
+            return null;
+        }
+        PermissionTreeGuard.GrantSnapshot snapshot = permissionTreeGuard.loadSnapshot(principal);
+        Map<Long, AssetNodeEntity> nodeMap = new HashMap<>();
+        for (AssetNodeEntity n : assetNodeMapper.selectByIds(tenantId, new ArrayList<>(brands.keySet()))) {
+            if (snapshot.canAccess(n, PermBit.DISCOVER_L0_L1)) {
+                nodeMap.put(n.getId(), n);
+            }
+        }
+        if (nodeMap.isEmpty()) {
+            return null;
+        }
+        Map<Long, AssetBrandProfileEntity> profiles = new HashMap<>();
+        for (AssetBrandProfileEntity p : assetBrandMapper.selectProfilesByNodeIds(tenantId, new ArrayList<>(nodeMap.keySet()))) {
+            profiles.put(p.getNodeId(), p);
+        }
+        Map<Long, String> titleMap = loadTitleMap(tenantId, nodeMap);
+        List<BrandDtos.CandidateBrand> candidates = new ArrayList<>();
+        for (AssetBrandEntity b : brands.values()) {
+            AssetNodeEntity node = nodeMap.get(b.getNodeId());
+            if (node == null) {
+                continue;
+            }
+            double cos = scoreByBrand.getOrDefault(b.getNodeId(), 0.0);
+            AssetBrandProfileEntity profile = profiles.get(b.getNodeId());
+            String card = profile == null || profile.getCardText() == null ? "" : profile.getCardText();
+            candidates.add(new BrandDtos.CandidateBrand(
+                    b.getNodeId(), b.getCanonicalName(), titlePath(node.getMaterializedPath(), titleMap),
+                    card, round4(cos), false, "向量语义召回 cosine=" + round4(cos)
+            ));
+        }
+        candidates.sort(Comparator.comparingDouble(BrandDtos.CandidateBrand::score).reversed()
+                .thenComparingLong(BrandDtos.CandidateBrand::nodeId));
+        if (candidates.isEmpty()) {
+            return null;
+        }
+        List<BrandDtos.CandidateBrand> limited = candidates.size() > topK
+                ? new ArrayList<>(candidates.subList(0, topK)) : candidates;
+        double topScore = limited.get(0).score();
+        return new BrandDtos.IdentifyResponse(
+                "AMBIGUOUS", "", 0L, "", "", round4(topScore),
+                List.of(new BrandDtos.Evidence("vector", "别名未命中，向量语义通道召回 " + limited.size() + " 个候选品牌", round4(topScore))),
+                limited, "confirm_one_of_candidates"
         );
+    }
+
+    private BrandDtos.IdentifyResponse auditAndReturn(PrincipalContext.AuthPrincipal principal,
+                                                      String query,
+                                                      BrandDtos.IdentifyResponse resp,
+                                                      long startNs) {
+        if (resolutionAuditBuffer != null) {
+            int latencyMs = (int) Math.min(Integer.MAX_VALUE, (System.nanoTime() - startNs) / 1_000_000L);
+            resolutionAuditBuffer.enqueue(principal.tenantId(), principal.principalKey(), query, resp, latencyMs,
+                    LocalEmbeddingService.MODEL_NAME);
+        }
+        return resp;
     }
 
     private BrandDtos.IdentifyResponse unresolved(String query, String reason) {

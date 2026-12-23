@@ -439,6 +439,8 @@ public class AssetConflictService {
                     supersedesLink.setRelationNote("解冲突采纳新版替代旧规范：" + note);
                     supersedesLink.setCreatedBy("user:" + principal.userId());
                     assetWikiLinkMapper.insertIgnoreLink(supersedesLink);
+                    // 防线 1 联动：将已被替代的旧规范标为 SUPERSEDED + SUPERSEDED_ARCHIVE 并记录替代目标 ID
+                    assetNodeMapper.markSupersededBy(tenantId, peerNode.getId(), nodeId, principal.userId());
                     edgeSummary = current.getSlug() + " --[SUPERSEDES 版本替代]--> " + peerNode.getSlug();
 
                     // 若勾选同步迁移并恢复下游陈旧节点，批量将下游对旧规范的引用迁移到当前新版

@@ -31,6 +31,10 @@ public interface AssetWikiLinkMapper {
                                                        @Param("targetNodeId") long targetNodeId,
                                                        @Param("limit") int limit);
 
+    List<AssetWikiLinkEntity> selectIncomingDependencyByTargetIds(@Param("tenantId") long tenantId,
+                                                                  @Param("targetNodeIds") List<Long> targetNodeIds,
+                                                                  @Param("limit") int limit);
+
     List<AssetWikiLinkEntity> selectTenantLinksKeyset(@Param("tenantId") long tenantId,
                                                       @Param("afterId") long afterId,
                                                       @Param("limit") int limit);

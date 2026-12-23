@@ -14,6 +14,9 @@ public interface AssetAliasMapper {
     List<AssetAliasEntity> selectActiveByNormalized(@Param("tenantId") long tenantId,
                                                     @Param("normalizedAliases") List<String> normalizedAliases);
 
+    List<AssetAliasEntity> selectActiveBrandAliasesByTenant(@Param("tenantId") long tenantId,
+                                                            @Param("limit") int limit);
+
     List<AssetAliasEntity> selectByNode(@Param("tenantId") long tenantId,
                                         @Param("nodeId") long nodeId,
                                         @Param("targetKind") int targetKind);

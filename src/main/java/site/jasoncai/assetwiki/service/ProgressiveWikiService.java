@@ -13,6 +13,7 @@ import site.jasoncai.assetwiki.domain.AssetType;
 import site.jasoncai.assetwiki.domain.AssetWikiLinkEntity;
 import site.jasoncai.assetwiki.domain.AssetWikiLogEntity;
 import site.jasoncai.assetwiki.domain.CompileStatus;
+import site.jasoncai.assetwiki.domain.FreshnessPolicy;
 import site.jasoncai.assetwiki.domain.LinkType;
 import site.jasoncai.assetwiki.domain.PermBit;
 import site.jasoncai.assetwiki.dto.WikiDtos;
@@ -32,6 +33,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.PriorityQueue;
 import java.util.Set;
 
 /**
@@ -48,9 +50,12 @@ public class ProgressiveWikiService {
     private final AssetLintIssueMapper assetLintIssueMapper;
     private final AssetWikiLogMapper assetWikiLogMapper;
     private final PermissionTreeGuard permissionTreeGuard;
+    private final AclGrantCache aclGrantCache;
     private final L0CatalogCache l0CatalogCache;
     private final LlmProviderRouter llmProviderRouter;
     private final AssetIngestTxService ingestTxService;
+    private final FreshnessFirewall freshnessFirewall;
+    private final UsageStatBuffer usageStatBuffer;
 
     public ProgressiveWikiService(AssetNodeMapper assetNodeMapper,
                                   AssetNodeContentMapper assetNodeContentMapper,
@@ -59,9 +64,12 @@ public class ProgressiveWikiService {
                                   AssetLintIssueMapper assetLintIssueMapper,
                                   AssetWikiLogMapper assetWikiLogMapper,
                                   PermissionTreeGuard permissionTreeGuard,
+                                  AclGrantCache aclGrantCache,
                                   L0CatalogCache l0CatalogCache,
                                   LlmProviderRouter llmProviderRouter,
-                                  AssetIngestTxService ingestTxService) {
+                                  AssetIngestTxService ingestTxService,
+                                  FreshnessFirewall freshnessFirewall,
+                                  UsageStatBuffer usageStatBuffer) {
         this.assetNodeMapper = assetNodeMapper;
         this.assetNodeContentMapper = assetNodeContentMapper;
         this.assetRawSourceMapper = assetRawSourceMapper;
@@ -69,9 +77,12 @@ public class ProgressiveWikiService {
         this.assetLintIssueMapper = assetLintIssueMapper;
         this.assetWikiLogMapper = assetWikiLogMapper;
         this.permissionTreeGuard = permissionTreeGuard;
+        this.aclGrantCache = aclGrantCache;
         this.l0CatalogCache = l0CatalogCache;
         this.llmProviderRouter = llmProviderRouter;
         this.ingestTxService = ingestTxService;
+        this.freshnessFirewall = freshnessFirewall;
+        this.usageStatBuffer = usageStatBuffer;
     }
 
     /**
@@ -89,24 +100,28 @@ public class ProgressiveWikiService {
         List<AssetNodeEntity> nodes;
 
         if (eligibleForCache) {
-            L0CatalogCache.CachedCatalogSnapshot cached = l0CatalogCache.getIfPresent(principal.tenantId(), principal.principalKey());
-            if (cached != null) {
+            grantSnapshot = aclGrantCache.getOrLoad(
+                    principal.tenantId(),
+                    principal.principalKey(),
+                    k -> permissionTreeGuard.loadSnapshot(principal)
+            );
+            String grantSig = grantSnapshot.grantSignature();
+            List<AssetNodeEntity> cachedNodes = l0CatalogCache.getIfPresent(
+                    principal.tenantId(), principal.principalKey(), boundedLimit, grantSig);
+            if (cachedNodes != null) {
                 cacheHit = true;
-                grantSnapshot = cached.grantSnapshot();
-                nodes = cached.nodes();
+                nodes = cachedNodes;
             } else {
-                L0CatalogCache.CachedCatalogSnapshot loaded = l0CatalogCache.getOrLoad(
+                final PermissionTreeGuard.GrantSnapshot gs = grantSnapshot;
+                nodes = l0CatalogCache.getOrLoad(
                         principal.tenantId(),
                         principal.principalKey(),
-                        k -> {
-                            PermissionTreeGuard.GrantSnapshot gs = permissionTreeGuard.loadSnapshot(principal);
-                            List<AssetNodeEntity> list = gs.discoverPathPrefixes().isEmpty()
-                                    ? List.of()
-                                    : List.copyOf(queryVisibleNodesFromDb(principal.tenantId(), gs, 0L, boundedLimit));
-                            return new L0CatalogCache.CachedCatalogSnapshot(gs, list);
-                        });
-                grantSnapshot = loaded.grantSnapshot();
-                nodes = loaded.nodes();
+                        boundedLimit,
+                        grantSig,
+                        k -> gs.discoverPathPrefixes().isEmpty()
+                                ? List.of()
+                                : List.copyOf(queryVisibleNodesFromDb(principal.tenantId(), gs, 0L, boundedLimit))
+                );
             }
         } else {
             grantSnapshot = permissionTreeGuard.loadSnapshot(principal);
@@ -241,6 +256,8 @@ public class ProgressiveWikiService {
                 .map(ProgressiveWikiService::toEdgeView)
                 .toList();
 
+        usageStatBuffer.recordHits(principal.tenantId(), distinctIds);
+
         return new WikiDtos.ActivateNodesResponse(
                 activatedItems.size(),
                 sumL1Tokens,
@@ -275,6 +292,8 @@ public class ProgressiveWikiService {
             }
         }
 
+        usageStatBuffer.recordHit(principal.tenantId(), nodeId);
+
         return new WikiDtos.ExecuteNodeResponse(
                 node.getId(),
                 node.getParentId(),
@@ -306,27 +325,48 @@ public class ProgressiveWikiService {
         PrincipalContext.AuthPrincipal principal = PrincipalContext.required();
         PermissionTreeGuard.GrantSnapshot grantSnapshot = permissionTreeGuard.loadSnapshot(principal);
 
-        List<AssetNodeEntity> visibleNodes = queryVisibleNodesFromDb(principal.tenantId(), grantSnapshot, 0L, 200);
-        List<AssetNodeEntity> nonSpaceNodes = visibleNodes.stream()
-                .filter(n -> n.getAssetType() != AssetType.SPACE.getCode())
-                .toList();
+        FreshnessPolicy policy = FreshnessPolicy.parseOrDefault(req.freshnessPolicy(), FreshnessPolicy.WARN_STALE);
 
-        if (nonSpaceNodes.isEmpty()) {
+        // Keyset 分页流式扫描所有可见节点（消除 200 节点硬截断盲区），内存仅保留 Top-5 最小堆 O(K)
+        final int scanPageSize = 500;
+        long cursor = 0L;
+        int totalVisibleNonSpace = 0;
+        int fullCorpusL2Tokens = 0;
+        int discoveryL0Tokens = 0;
+        PriorityQueue<ScoredNode> topHeap = new PriorityQueue<>(Comparator.comparingInt(ScoredNode::score));
+
+        while (true) {
+            List<AssetNodeEntity> page = queryVisibleNodesFromDb(principal.tenantId(), grantSnapshot, cursor, scanPageSize);
+            if (page.isEmpty()) {
+                break;
+            }
+            for (AssetNodeEntity n : page) {
+                if (n.getAssetType() == AssetType.SPACE.getCode() || !freshnessFirewall.isAllowed(n, policy)) {
+                    continue;
+                }
+                totalVisibleNonSpace++;
+                discoveryL0Tokens += (n.getTokenEstimateL0() != null ? n.getTokenEstimateL0() : 15);
+                fullCorpusL2Tokens += Math.max(40, n.getTokenEstimateL2() != null ? n.getTokenEstimateL2() : 120);
+                int s = (int) Math.round(scoreRelevance(req.question(), n) * freshnessFirewall.scoreMultiplier(n));
+                if (topHeap.size() < 5) {
+                    topHeap.offer(new ScoredNode(n, s));
+                } else if (s > topHeap.peek().score()) {
+                    topHeap.poll();
+                    topHeap.offer(new ScoredNode(n, s));
+                }
+            }
+            cursor = page.get(page.size() - 1).getId();
+            if (page.size() < scanPageSize || totalVisibleNonSpace >= 5000) {
+                break;
+            }
+        }
+
+        if (totalVisibleNonSpace == 0) {
             throw new BizException(ErrorCode.NOT_FOUND, "当前角色可见空间内暂无可用知识资产");
         }
 
-        int fullCorpusL2Tokens = 0;
-        int discoveryL0Tokens = 0;
-        for (AssetNodeEntity n : nonSpaceNodes) {
-            discoveryL0Tokens += (n.getTokenEstimateL0() != null ? n.getTokenEstimateL0() : 15);
-            fullCorpusL2Tokens += Math.max(40, n.getTokenEstimateL2() != null ? n.getTokenEstimateL2() : 120);
-        }
-
-        // 按问题与可见 L0 摘要的相关度排序，挑选候选节点
-        List<ScoredNode> ranked = nonSpaceNodes.stream()
-                .map(n -> new ScoredNode(n, scoreRelevance(req.question(), n)))
-                .sorted(Comparator.comparingInt(ScoredNode::score).reversed())
-                .toList();
+        List<ScoredNode> ranked = new ArrayList<>(topHeap);
+        ranked.sort(Comparator.comparingInt(ScoredNode::score).reversed());
 
         // 最多取 5 个候选进入 L1 激活预算
         List<Long> l1TargetIds = ranked.stream()
@@ -475,7 +515,7 @@ public class ProgressiveWikiService {
                 : 0.0;
 
         WikiDtos.ContextBudgetBreakdown breakdown = new WikiDtos.ContextBudgetBreakdown(
-                nonSpaceNodes.size(),
+                totalVisibleNonSpace,
                 fullCorpusL2Tokens,
                 discoveryL0Tokens,
                 activatedL1Count,

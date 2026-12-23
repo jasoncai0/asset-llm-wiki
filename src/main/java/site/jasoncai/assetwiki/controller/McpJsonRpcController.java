@@ -8,12 +8,15 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import site.jasoncai.assetwiki.common.SqlCountHolder;
 import site.jasoncai.assetwiki.dto.AgentConsistencyDtos;
+import site.jasoncai.assetwiki.dto.AntiRotDtos;
 import site.jasoncai.assetwiki.dto.BrandDtos;
 import site.jasoncai.assetwiki.dto.WikiDtos;
 import site.jasoncai.assetwiki.service.AgentConsistencyDemoService;
 import site.jasoncai.assetwiki.service.AssetIdentifyService;
 import site.jasoncai.assetwiki.service.AssetSearchService;
 import site.jasoncai.assetwiki.service.AssetConflictService;
+import site.jasoncai.assetwiki.service.KnowledgeRotPatrolService;
+import site.jasoncai.assetwiki.service.NodeLifecycleService;
 import site.jasoncai.assetwiki.service.OutboxCompileService;
 import site.jasoncai.assetwiki.service.ProgressiveWikiService;
 import site.jasoncai.assetwiki.service.WikiLintService;
@@ -39,6 +42,8 @@ public class McpJsonRpcController {
     private final AgentConsistencyDemoService agentConsistencyDemoService;
     private final AssetIdentifyService assetIdentifyService;
     private final AssetSearchService assetSearchService;
+    private final NodeLifecycleService nodeLifecycleService;
+    private final KnowledgeRotPatrolService knowledgeRotPatrolService;
 
     public McpJsonRpcController(ObjectMapper objectMapper,
                                 ProgressiveWikiService progressiveWikiService,
@@ -47,7 +52,9 @@ public class McpJsonRpcController {
                                 AssetConflictService assetConflictService,
                                 AgentConsistencyDemoService agentConsistencyDemoService,
                                 AssetIdentifyService assetIdentifyService,
-                                AssetSearchService assetSearchService) {
+                                AssetSearchService assetSearchService,
+                                NodeLifecycleService nodeLifecycleService,
+                                KnowledgeRotPatrolService knowledgeRotPatrolService) {
         this.objectMapper = objectMapper;
         this.progressiveWikiService = progressiveWikiService;
         this.outboxCompileService = outboxCompileService;
@@ -56,6 +63,8 @@ public class McpJsonRpcController {
         this.agentConsistencyDemoService = agentConsistencyDemoService;
         this.assetIdentifyService = assetIdentifyService;
         this.assetSearchService = assetSearchService;
+        this.nodeLifecycleService = nodeLifecycleService;
+        this.knowledgeRotPatrolService = knowledgeRotPatrolService;
     }
 
     @PostMapping
@@ -136,7 +145,8 @@ public class McpJsonRpcController {
                             args.path("preferredProvider").asText(""),
                             args.path("commitAsArtifact").asBoolean(false),
                             args.has("artifactParentId") ? args.path("artifactParentId").asLong() : null,
-                            args.path("idempotencyKey").asText("")
+                            args.path("idempotencyKey").asText(""),
+                            args.has("freshnessPolicy") ? args.path("freshnessPolicy").asText() : null
                     )
             );
             case "wiki_run_lint" -> wikiLintService.runFullLintScan();
@@ -188,7 +198,18 @@ public class McpJsonRpcController {
                             args.path("scope").asText(),
                             args.has("tokenBudget") ? args.path("tokenBudget").asInt() : null,
                             args.has("limit") ? args.path("limit").asInt() : null,
-                            args.has("includeL1") ? args.path("includeL1").asBoolean() : null
+                            args.has("includeL1") ? args.path("includeL1").asBoolean() : null,
+                            args.has("freshnessPolicy") ? args.path("freshnessPolicy").asText() : null
+                    )
+            );
+            case "wiki_health_overview" -> knowledgeRotPatrolService.getHealthOverview();
+            case "wiki_verify_node" -> nodeLifecycleService.verifyNode(
+                    args.path("nodeId").asLong(),
+                    new AntiRotDtos.VerifyNodeRequest(
+                            null,
+                            args.has("reviewIntervalDays") ? args.path("reviewIntervalDays").asInt() : null,
+                            args.has("expectedVersion") ? args.path("expectedVersion").asInt() : null,
+                            args.path("note").asText("")
                     )
             );
             default -> throw new IllegalArgumentException("Unknown MCP tool: " + toolName);
@@ -327,7 +348,26 @@ public class McpJsonRpcController {
                                         "scope", Map.of("type", "string"),
                                         "tokenBudget", Map.of("type", "integer", "default", 800),
                                         "limit", Map.of("type", "integer", "default", 5),
-                                        "includeL1", Map.of("type", "boolean", "default", true)
+                                        "includeL1", Map.of("type", "boolean", "default", true),
+                                        "freshnessPolicy", Map.of("type", "string", "default", "WARN_STALE")
+                                )
+                        )
+                ),
+                Map.of(
+                        "name", "wiki_health_overview",
+                        "description", "Get tenant knowledge health score (0-100), freshness/authority distribution, and recent anti-rot patrol snapshots.",
+                        "inputSchema", Map.of("type", "object", "properties", Map.of())
+                ),
+                Map.of(
+                        "name", "wiki_verify_node",
+                        "description", "Human-authorized verification of a node to refresh last_verified_at / next_review_at and restore FRESH status.",
+                        "inputSchema", Map.of(
+                                "type", "object",
+                                "required", List.of("nodeId"),
+                                "properties", Map.of(
+                                        "nodeId", Map.of("type", "integer"),
+                                        "reviewIntervalDays", Map.of("type", "integer"),
+                                        "note", Map.of("type", "string")
                                 )
                         )
                 )

@@ -90,6 +90,21 @@
         LIMIT #{limit}
     </select>
 
+    <!-- 有界多跳 BFS 专用：单条批量 IN 查 REFERENCES(1)/DERIVED_FROM(2) 入边，命中 idx_link_tenant_target -->
+    <select id="selectIncomingDependencyByTargetIds" resultType="site.jasoncai.assetwiki.domain.AssetWikiLinkEntity">
+        SELECT <include refid="LinkColumns"/>
+        FROM asset_wiki_link
+        WHERE tenant_id = #{tenantId}
+          AND deleted_at = 0
+          AND link_type IN (1, 2)
+          AND target_node_id IN
+          <foreach collection="targetNodeIds" item="id" open="(" separator="," close=")">
+              #{id}
+          </foreach>
+        ORDER BY id ASC
+        LIMIT #{limit}
+    </select>
+
     <select id="selectTenantLinksKeyset" resultType="site.jasoncai.assetwiki.domain.AssetWikiLinkEntity">
         SELECT <include refid="LinkColumns"/>
         FROM asset_wiki_link

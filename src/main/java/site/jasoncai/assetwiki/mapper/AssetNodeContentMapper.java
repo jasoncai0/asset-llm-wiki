@@ -17,6 +17,12 @@ public interface AssetNodeContentMapper {
                                                           @Param("nodeIds") List<Long> nodeIds);
 
     /**
+     * 巡检与编译漂移校验专用：只投影元数据列，物理不加载 TEXT l1_outline 与 MEDIUMTEXT l2_compiled_md。
+     */
+    List<AssetNodeContentEntity> selectContentMetaByNodeIds(@Param("tenantId") long tenantId,
+                                                            @Param("nodeIds") List<Long> nodeIds);
+
+    /**
      * L2 执行：仅对明确命中的目标节点读取完整编译 Markdown。
      */
     AssetNodeContentEntity selectFullByNodeId(@Param("tenantId") long tenantId,

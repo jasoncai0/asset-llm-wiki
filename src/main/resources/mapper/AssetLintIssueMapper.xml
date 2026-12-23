@@ -4,9 +4,9 @@
 <mapper namespace="site.jasoncai.assetwiki.mapper.AssetLintIssueMapper">
 
     <sql id="LintColumns">
-        id, tenant_id, primary_node_id, related_node_id, issue_type,
-        severity, issue_status, detail_msg, version, deleted_at,
-        created_by, updated_by, created_at, updated_at
+        id, tenant_id, primary_node_id, related_node_id, root_cause_node_id, propagation_hop,
+        issue_type, severity, issue_status, detail_msg, sla_deadline_at,
+        version, deleted_at, created_by, updated_by, created_at, updated_at
     </sql>
 
     <!-- 问题单 issue_status：1=OPEN，2=RESOLVED；关闭按主节点或结构类型批量执行 -->
@@ -32,17 +32,32 @@
           AND issue_type IN (3, 4)
     </update>
 
+    <update id="resolveOpenByTypes">
+        UPDATE asset_lint_issue
+        SET issue_status = 2,
+            updated_by = #{updatedBy},
+            version = version + 1
+        WHERE tenant_id = #{tenantId}
+          AND issue_status = 1
+          AND deleted_at = 0
+          AND issue_type IN
+          <foreach collection="issueTypes" item="t" open="(" separator="," close=")">
+              #{t}
+          </foreach>
+    </update>
+
     <insert id="batchInsertIssues">
         INSERT INTO asset_lint_issue (
-            tenant_id, primary_node_id, related_node_id, issue_type,
-            severity, issue_status, detail_msg, version, deleted_at,
-            created_by, updated_by
+            tenant_id, primary_node_id, related_node_id, root_cause_node_id, propagation_hop,
+            issue_type, severity, issue_status, detail_msg, sla_deadline_at,
+            version, deleted_at, created_by, updated_by
         ) VALUES
         <foreach collection="issues" item="item" separator=",">
             (
-                #{item.tenantId}, #{item.primaryNodeId}, #{item.relatedNodeId}, #{item.issueType},
-                #{item.severity}, 1, #{item.detailMsg}, 1, 0,
-                #{item.createdBy}, #{item.updatedBy}
+                #{item.tenantId}, #{item.primaryNodeId}, #{item.relatedNodeId},
+                COALESCE(#{item.rootCauseNodeId}, 0), COALESCE(#{item.propagationHop}, 0),
+                #{item.issueType}, #{item.severity}, 1, #{item.detailMsg}, #{item.slaDeadlineAt},
+                1, 0, #{item.createdBy}, #{item.updatedBy}
             )
         </foreach>
     </insert>

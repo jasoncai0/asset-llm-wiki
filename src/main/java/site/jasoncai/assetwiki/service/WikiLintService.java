@@ -3,60 +3,50 @@ package site.jasoncai.assetwiki.service;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import site.jasoncai.assetwiki.auth.PrincipalContext;
-import site.jasoncai.assetwiki.common.BatchUtils;
 import site.jasoncai.assetwiki.common.BizException;
 import site.jasoncai.assetwiki.common.ErrorCode;
 import site.jasoncai.assetwiki.domain.AssetLintIssueEntity;
 import site.jasoncai.assetwiki.domain.AssetNodeEntity;
-import site.jasoncai.assetwiki.domain.AssetType;
-import site.jasoncai.assetwiki.domain.AssetWikiLinkEntity;
 import site.jasoncai.assetwiki.domain.AssetWikiLogEntity;
 import site.jasoncai.assetwiki.domain.LintIssueType;
 import site.jasoncai.assetwiki.domain.PermBit;
 import site.jasoncai.assetwiki.dto.WikiDtos;
 import site.jasoncai.assetwiki.mapper.AssetLintIssueMapper;
 import site.jasoncai.assetwiki.mapper.AssetNodeMapper;
-import site.jasoncai.assetwiki.mapper.AssetWikiLinkMapper;
 import site.jasoncai.assetwiki.mapper.AssetWikiLogMapper;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * Wiki 健康与治理引擎（Karpathy Lint 循环 + 企业资产卫生检查）。
- * 检测 4 类问题：
- * 1. FACT_CONTRADICTION：编译期发现的参数/规范冲突
- * 2. UPSTREAM_STALE：上游规范变化导致的下游资产陈旧
- * 3. ORPHAN_ASSET：非目录资产没有任何入边和出边
- * 4. BROKEN_LINK：关系边指向已删除或不存在的节点
- * 全程使用固定条数的批量 SQL，不出现 N+1 循环查询。
+ * Wiki 健康与治理引擎：统一委托 KnowledgeRotPatrolService 执行全量 Keyset 分页巡检，
+ * 消除旧版 500 节点 / 1000 边截断盲区，保证 REST /lint/scan、/health/patrol 与 MCP wiki_run_lint 口径一致。
  */
 @Service
 public class WikiLintService {
 
     private final AssetNodeMapper assetNodeMapper;
-    private final AssetWikiLinkMapper assetWikiLinkMapper;
     private final AssetLintIssueMapper assetLintIssueMapper;
     private final AssetWikiLogMapper assetWikiLogMapper;
     private final PermissionTreeGuard permissionTreeGuard;
+    private final KnowledgeRotPatrolService knowledgeRotPatrolService;
 
     public WikiLintService(AssetNodeMapper assetNodeMapper,
-                           AssetWikiLinkMapper assetWikiLinkMapper,
                            AssetLintIssueMapper assetLintIssueMapper,
                            AssetWikiLogMapper assetWikiLogMapper,
-                           PermissionTreeGuard permissionTreeGuard) {
+                           PermissionTreeGuard permissionTreeGuard,
+                           KnowledgeRotPatrolService knowledgeRotPatrolService) {
         this.assetNodeMapper = assetNodeMapper;
-        this.assetWikiLinkMapper = assetWikiLinkMapper;
         this.assetLintIssueMapper = assetLintIssueMapper;
         this.assetWikiLogMapper = assetWikiLogMapper;
         this.permissionTreeGuard = permissionTreeGuard;
+        this.knowledgeRotPatrolService = knowledgeRotPatrolService;
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public WikiDtos.LintReportResponse runFullLintScan() {
         PrincipalContext.AuthPrincipal principal = PrincipalContext.required();
         PermissionTreeGuard.GrantSnapshot grantSnapshot = permissionTreeGuard.loadSnapshot(principal);
@@ -65,84 +55,14 @@ public class WikiLintService {
         }
 
         long tenantId = principal.tenantId();
-        List<AssetNodeEntity> allNodes = assetNodeMapper.selectTenantCatalogKeyset(tenantId, 0L, 500);
-        List<AssetWikiLinkEntity> allLinks = assetWikiLinkMapper.selectTenantLinksKeyset(tenantId, 0L, 1000);
-
-        Map<Long, AssetNodeEntity> nodeMap = new HashMap<>(allNodes.size() * 2);
-        for (AssetNodeEntity n : allNodes) {
-            nodeMap.put(n.getId(), n);
-        }
-
-        Set<Long> connectedNodeIds = new HashSet<>();
-        List<AssetLintIssueEntity> structuralIssues = new ArrayList<>();
-
-        for (AssetWikiLinkEntity link : allLinks) {
-            boolean srcExists = nodeMap.containsKey(link.getSourceNodeId());
-            boolean dstExists = nodeMap.containsKey(link.getTargetNodeId());
-            if (srcExists) {
-                connectedNodeIds.add(link.getSourceNodeId());
-            }
-            if (dstExists) {
-                connectedNodeIds.add(link.getTargetNodeId());
-            }
-            if (srcExists && !dstExists) {
-                AssetLintIssueEntity broken = new AssetLintIssueEntity();
-                broken.setTenantId(tenantId);
-                broken.setPrimaryNodeId(link.getSourceNodeId());
-                broken.setRelatedNodeId(link.getTargetNodeId());
-                broken.setIssueType(LintIssueType.BROKEN_LINK.getCode());
-                broken.setSeverity(2);
-                broken.setDetailMsg("检测到失效引用断链：目标节点 ID=" + link.getTargetNodeId() + " 不存在或已归档");
-                broken.setCreatedBy("lint:" + principal.userId());
-                broken.setUpdatedBy("lint:" + principal.userId());
-                structuralIssues.add(broken);
-            }
-        }
-
-        for (AssetNodeEntity node : allNodes) {
-            if (node.getAssetType() == AssetType.SPACE.getCode()) {
-                continue;
-            }
-            if (!connectedNodeIds.contains(node.getId())) {
-                AssetLintIssueEntity orphan = new AssetLintIssueEntity();
-                orphan.setTenantId(tenantId);
-                orphan.setPrimaryNodeId(node.getId());
-                orphan.setRelatedNodeId(0L);
-                orphan.setIssueType(LintIssueType.ORPHAN_ASSET.getCode());
-                orphan.setSeverity(3);
-                orphan.setDetailMsg("孤儿资产告警：《" + node.getTitle() + "》(" + node.getSlug() + ") 没有任何出边或反向引用边");
-                orphan.setCreatedBy("lint:" + principal.userId());
-                orphan.setUpdatedBy("lint:" + principal.userId());
-                structuralIssues.add(orphan);
-            }
-        }
-
-        assetLintIssueMapper.resolveOpenStructuralIssues(tenantId, "lint:" + principal.userId());
-        for (List<AssetLintIssueEntity> chunk : BatchUtils.partition(structuralIssues, BatchUtils.DEFAULT_BATCH_SIZE)) {
-            assetLintIssueMapper.batchInsertIssues(chunk);
-        }
-
-        AssetWikiLogEntity logEntity = new AssetWikiLogEntity();
-        logEntity.setTenantId(tenantId);
-        logEntity.setNodeId(0L);
-        logEntity.setActionType(4);
-        logEntity.setActor("lint:" + principal.userId());
-        logEntity.setSummary("执行知识图谱健康巡检：扫描节点 " + allNodes.size() + " 个、关系边 " + allLinks.size()
-                + " 条，刷新结构性问题 " + structuralIssues.size() + " 项");
-        assetWikiLogMapper.insertLog(logEntity);
-
-        return buildReport(tenantId, nodeMap, grantSnapshot);
+        knowledgeRotPatrolService.patrolTenant(tenantId, false, 2, "lint:" + principal.userId());
+        return buildReport(tenantId, grantSnapshot);
     }
 
     public WikiDtos.LintReportResponse listOpenIssues() {
         PrincipalContext.AuthPrincipal principal = PrincipalContext.required();
         PermissionTreeGuard.GrantSnapshot grantSnapshot = permissionTreeGuard.loadSnapshot(principal);
-        List<AssetNodeEntity> allNodes = assetNodeMapper.selectTenantCatalogKeyset(principal.tenantId(), 0L, 500);
-        Map<Long, AssetNodeEntity> nodeMap = new HashMap<>(allNodes.size() * 2);
-        for (AssetNodeEntity n : allNodes) {
-            nodeMap.put(n.getId(), n);
-        }
-        return buildReport(principal.tenantId(), nodeMap, grantSnapshot);
+        return buildReport(principal.tenantId(), grantSnapshot);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -164,9 +84,24 @@ public class WikiLintService {
     }
 
     private WikiDtos.LintReportResponse buildReport(long tenantId,
-                                                    Map<Long, AssetNodeEntity> nodeMap,
                                                     PermissionTreeGuard.GrantSnapshot grantSnapshot) {
         List<AssetLintIssueEntity> rawIssues = assetLintIssueMapper.selectOpenIssuesKeyset(tenantId, 0L, 200);
+        Set<Long> lookupIds = new LinkedHashSet<>();
+        for (AssetLintIssueEntity issue : rawIssues) {
+            if (issue.getPrimaryNodeId() != null && issue.getPrimaryNodeId() > 0) {
+                lookupIds.add(issue.getPrimaryNodeId());
+            }
+            if (issue.getRelatedNodeId() != null && issue.getRelatedNodeId() > 0) {
+                lookupIds.add(issue.getRelatedNodeId());
+            }
+        }
+        Map<Long, AssetNodeEntity> nodeMap = new HashMap<>(lookupIds.size() * 2);
+        if (!lookupIds.isEmpty()) {
+            for (AssetNodeEntity n : assetNodeMapper.selectByIds(tenantId, new ArrayList<>(lookupIds))) {
+                nodeMap.put(n.getId(), n);
+            }
+        }
+
         int contradictions = 0;
         int stales = 0;
         int orphans = 0;
@@ -185,6 +120,9 @@ public class WikiLintService {
                 case UPSTREAM_STALE -> stales++;
                 case ORPHAN_ASSET -> orphans++;
                 case BROKEN_LINK -> broken++;
+                default -> {
+                    // EXPIRED_ASSET / REVIEW_OVERDUE / COMPILER_DRIFT / ZOMBIE_ARTIFACT / STALE_DERIVATION 归入总计数
+                }
             }
             views.add(new WikiDtos.LintIssueView(
                     issue.getId(),

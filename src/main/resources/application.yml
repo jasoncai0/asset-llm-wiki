@@ -31,11 +31,14 @@ mybatis:
 
 asset-wiki:
   seed-demo-data: true
+  auth:
+    allow-demo-default-principal: ${ALLOW_DEMO_DEFAULT_PRINCIPAL:true}
   outbox:
     poll-enabled: true
     poll-interval-ms: 1500
     batch-size: 20
     max-retries: 3
+    processing-lease-seconds: 180
   cache:
     l0-ttl-seconds: 300
     l0-jitter-seconds: 30
@@ -50,3 +53,24 @@ asset-wiki:
       connect-timeout-ms: 4000
       read-timeout-ms: 35000
       max-retries: 2
+  anti-rot:
+    enabled: true
+    active-prompt-version: 1
+    max-propagation-hops: 5
+    max-propagation-nodes: 500
+    default-review-interval-days: 90
+    conflict-quarantine-sla-days: 7
+    zombie-draft-days: 30
+    writeback:
+      block-on-unhealthy-upstream: true
+    auto-heal:
+      enabled: true
+      cooldown-minutes: 30
+      max-enqueue-per-minute: 20
+    patrol:
+      enabled: true
+      cron: "0 */15 * * * *"
+      page-size: 500
+      lease-seconds: 300
+    usage-stat:
+      flush-interval-ms: 60000
